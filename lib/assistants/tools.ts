@@ -4,6 +4,10 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { describeRules, setRule, type Rules } from '@/lib/rules';
 import { describeDay } from '@/lib/schedule/day';
 import { DEFAULT_SHIFT_TITLE } from '@/lib/schedule/shifts';
+import { trackByKey } from '@/lib/study/tracks';
+import { describeReport, journalReport } from '@/lib/trading/journal';
+import { loadTrades } from '@/lib/server/journal';
+import { personalDay, universalDay } from '@/lib/numerology';
 import { loadDay, saveRules } from '@/lib/server/data';
 import { replanDay } from '@/lib/server/plan';
 import { describeLedger } from '@/lib/rewards/ledger';
@@ -21,10 +25,11 @@ export type ToolCtx = { db: SupabaseClient; userId: string; rules: Rules };
 const hm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).describe('24h HH:MM, London time');
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD, London');
 const kind = z.enum(['exams', 'coursework', 'study', 'trading', 'botcouncil', 'gym', 'language', 'task', 'other']);
-const todoCategory = z.enum(['exams', 'coursework', 'trading', 'botcouncil', 'gym', 'language', 'task', 'other']);
+const todoCategory = z.enum(['study', 'trading', 'botcouncil', 'gym', 'language', 'task', 'other']);
 const moduleKey = z
-  .enum(['programming', 'circuits', 'maths', 'engsci', 'language'])
-  .describe('uni module (programming, circuits, maths, engsci) or the language course');
+  .enum(['economics', 'numerology', 'trading_edge', 'money', 'language'])
+  .describe('study track (economics, numerology, trading_edge, money) or the language course');
+const trackKey = z.enum(['economics', 'numerology', 'trading_edge', 'money']);
 
 const fail = (error: string) => ({ error });
 const checkSpan = (start: string, end: string) => (minutesOfDay(end) > minutesOfDay(start) ? null : 'end must be after start (no crossing midnight)');
@@ -42,7 +47,7 @@ export function ruleTools(ctx: ToolCtx) {
   return {
     set_rule: tool({
       description:
-        'Change one routine rule (targets, rest days, wake logic, priorities, finance rates, pings, tone). Use when the user says their routine changed. Path is dotted, e.g. "targets.gym_min", "rest_days", "wake.default", "finance.per_drop_rate", "priorities".',
+        'Change one routine rule (targets, rest days, wake logic, priorities, finance rates, pings, tone). Use when the user says their routine changed. Path is dotted, e.g. "targets.gym_min", "rest_days", "wake.default", "finance.day_rate", "profile.birth_date", "priorities".',
       inputSchema: z.object({
         path: z.string(),
         value: z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.number()), z.array(z.string())]),
@@ -69,7 +74,7 @@ export function scheduleTools(ctx: ToolCtx) {
     }),
     replan_day: tool({
       description:
-        "Re-plan a day's flexible time around the fixed blocks using the rules. Replaces the EA's own not-started blocks; keeps done items and anything the user placed. Use after big changes (new shift, new coursework, user asks to reshuffle). Returns what was placed and what did not fit.",
+        "Re-plan a day's flexible time around the fixed blocks using the rules. Replaces the EA's own not-started blocks; keeps done items and anything the user placed. Use after big changes (new work day, new study goal, user asks to reshuffle). Returns what was placed and what did not fit.",
       inputSchema: z.object({ date }),
       execute: async ({ date }) => {
         const r = await replanDay(db, userId, date, ctx.rules);
@@ -139,7 +144,7 @@ export function scheduleTools(ctx: ToolCtx) {
 export function todoTools({ db, userId }: ToolCtx) {
   return {
     add_todo: tool({
-      description: 'Add a to-do. Coursework and exam prep must use those categories so the planner ranks them first.',
+      description: 'Add a to-do. A study goal (e.g. "finish the numerology basics by Friday") uses category "study" and its track as module_key so the planner gives it time.',
       inputSchema: z.object({
         title: z.string().min(1),
         due: z.string().optional().describe('"YYYY-MM-DD" or "YYYY-MM-DD HH:MM", London'),
@@ -229,14 +234,14 @@ export function shiftTools(ctx: ToolCtx) {
   };
   return {
     add_shift: tool({
-      description: 'Add a DPD shift to the rota (fixed: the schedule works around it).',
-      inputSchema: z.object({ date, start: hm, end: hm, title: z.string().optional() }),
-      execute: async ({ date, start, end, title }) => {
+      description: 'Add a work day to the rota (fixed: the schedule works around it). It is paid the current day rate unless day_rate says otherwise.',
+      inputSchema: z.object({ date, start: hm, end: hm, title: z.string().optional(), day_rate: z.number().min(0).max(5000).optional() }),
+      execute: async ({ date, start, end, title, day_rate }) => {
         const bad = checkSpan(start, end);
         if (bad) return fail(bad);
         const { data, error } = await db
           .from('work_shifts')
-          .insert({ user_id: userId, shift_date: date, start_time: start, end_time: end, title: title ?? DEFAULT_SHIFT_TITLE })
+          .insert({ user_id: userId, shift_date: date, start_time: start, end_time: end, title: title ?? DEFAULT_SHIFT_TITLE, day_rate: day_rate ?? ctx.rules.finance.day_rate })
           .select('id')
           .single();
         if (error) return fail(error.message);
@@ -245,22 +250,21 @@ export function shiftTools(ctx: ToolCtx) {
     }),
     log_shift: tool({
       description:
-        'Log what happened on a shift: actual start/end and drops (parcels delivered). Pass the shift id, or a date to log a shift that was not on the rota.',
+        'Log what happened on a work day: actual start/end, or a different pay for that day. Pass the shift id, or a date to log a day that was not on the rota (it is paid the current day rate).',
       inputSchema: z.object({
         id: z.string().optional(),
         date: date.optional(),
         actual_start: hm.optional(),
         actual_end: hm.optional(),
-        drops: z.number().int().min(0).max(1000).optional(),
-        rate_per_drop: z.number().min(0).max(50).optional().describe('only if this shift paid a different rate'),
+        day_rate: z.number().min(0).max(5000).optional().describe('only if this day paid something other than the usual rate'),
       }),
-      execute: async ({ id, date, actual_start, actual_end, drops, rate_per_drop }) => {
+      execute: async ({ id, date, actual_start, actual_end, day_rate }) => {
         if (actual_start && actual_end) {
           const bad = checkSpan(actual_start, actual_end);
           if (bad) return fail(bad);
         }
         const patch = Object.fromEntries(
-          Object.entries({ actual_start, actual_end, drops, rate_per_drop }).filter(([, v]) => v !== undefined)
+          Object.entries({ actual_start, actual_end, day_rate }).filter(([, v]) => v !== undefined)
         );
         if (id) {
           const { error, count } = await db.from('work_shifts').update(patch, { count: 'exact' }).eq('id', id).eq('user_id', userId);
@@ -269,14 +273,14 @@ export function shiftTools(ctx: ToolCtx) {
         if (!date || !actual_start || !actual_end) return fail('give the shift id, or a date with actual start and end');
         const { data, error } = await db
           .from('work_shifts')
-          .insert({ user_id: userId, shift_date: date, start_time: actual_start, end_time: actual_end, title: DEFAULT_SHIFT_TITLE, ...patch })
+          .insert({ user_id: userId, shift_date: date, start_time: actual_start, end_time: actual_end, title: DEFAULT_SHIFT_TITLE, day_rate: ctx.rules.finance.day_rate, ...patch })
           .select('id')
           .single();
         return error ? fail(error.message) : { ok: true, id: data.id };
       },
     }),
     update_shift: tool({
-      description: 'Change a rota shift time or date.',
+      description: 'Change a work day\'s time or date.',
       inputSchema: z.object({ id: z.string(), date: date.optional(), start: hm.optional(), end: hm.optional() }),
       execute: async ({ id, date, start, end }) => {
         if (start && end) {
@@ -292,7 +296,7 @@ export function shiftTools(ctx: ToolCtx) {
       },
     }),
     delete_shift: tool({
-      description: "Delete a shift. Needs the user's explicit yes: confirmed=true only after they agreed.",
+      description: "Delete a work day (e.g. it was cancelled). Needs the user's explicit yes: confirmed=true only after they agreed.",
       inputSchema: z.object({ id: z.string(), confirmed: z.boolean() }),
       execute: async ({ id, confirmed }) => {
         if (!confirmed) return fail('Ask the user first: deleting needs their explicit yes.');
@@ -400,6 +404,65 @@ export function moneyTools({ db, userId }: ToolCtx) {
       execute: async (p) => {
         const { error } = await db.from('pay_settings').upsert({ user_id: userId, ...p, updated_at: new Date().toISOString() });
         return error ? fail(error.message) : { ok: true };
+      },
+    }),
+  };
+}
+
+export function studyTools({ db, userId }: ToolCtx) {
+  return {
+    complete_lesson: tool({
+      description: 'Mark a syllabus lesson done once the user has worked through it and can explain it back or answer the check questions. done=false reopens it.',
+      inputSchema: z.object({ track: trackKey, lesson_key: z.string(), done: z.boolean().default(true) }),
+      execute: async ({ track, lesson_key, done }) => {
+        const lesson = trackByKey(track)?.syllabus.find((l) => l.key === lesson_key);
+        if (!lesson) return fail(`no lesson "${lesson_key}" in ${track}`);
+        const { error } = done
+          ? await db.from('study_progress').upsert({ user_id: userId, track, lesson_key }, { onConflict: 'user_id,track,lesson_key', ignoreDuplicates: true })
+          : await db.from('study_progress').delete().eq('user_id', userId).eq('track', track).eq('lesson_key', lesson_key);
+        return error ? fail(error.message) : { ok: true, lesson: lesson.title, done };
+      },
+    }),
+    add_study_note: tool({
+      description:
+        'Save a research note in the user\'s words: talking points from a GG33 video or post, something from a book, or a result from testing an idea on their trading. Record where it came from in source.',
+      inputSchema: z.object({
+        track: trackKey,
+        title: z.string().min(1),
+        body: z.string().min(1),
+        source: z.string().optional().describe('e.g. a video title or URL, a book, "own trading journal"'),
+      }),
+      execute: async ({ track, title, body, source }) => {
+        const { data, error } = await db.from('study_notes').insert({ user_id: userId, track, title, body, source: source ?? null }).select('id').single();
+        return error ? fail(error.message) : { ok: true, id: data.id };
+      },
+    }),
+    list_study_notes: tool({
+      description: 'List research notes (newest first), optionally for one track or matching a term.',
+      inputSchema: z.object({ track: trackKey.optional(), term: z.string().optional() }),
+      execute: async ({ track, term }) => {
+        let q = db.from('study_notes').select('id, track, title, body, source, created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(40);
+        if (track) q = q.eq('track', track);
+        if (term) q = q.or(`title.ilike.%${term.replace(/[%,()]/g, '')}%,body.ilike.%${term.replace(/[%,()]/g, '')}%`);
+        const { data, error } = await q;
+        return error ? fail(error.message) : data ?? [];
+      },
+    }),
+    update_study_note: tool({
+      description: 'Edit a research note as the user asked.',
+      inputSchema: z.object({ id: z.string(), title: z.string().optional(), body: z.string().optional(), source: z.string().nullable().optional() }),
+      execute: async ({ id, ...patch }) => {
+        const { error, count } = await db.from('study_notes').update(patch, { count: 'exact' }).eq('id', id).eq('user_id', userId);
+        return error ? fail(error.message) : count ? { ok: true } : fail('no such note');
+      },
+    }),
+    delete_study_note: tool({
+      description: "Delete a research note. Needs the user's explicit yes: confirmed=true only after they agreed.",
+      inputSchema: z.object({ id: z.string(), confirmed: z.boolean() }),
+      execute: async ({ id, confirmed }) => {
+        if (!confirmed) return fail('Ask the user first: deleting needs their explicit yes.');
+        const { error, count } = await db.from('study_notes').delete({ count: 'exact' }).eq('id', id).eq('user_id', userId);
+        return error ? fail(error.message) : count ? { ok: true } : fail('no such note');
       },
     }),
   };
@@ -535,6 +598,70 @@ export function rewardTools(ctx: ToolCtx) {
 }
 
 /** Phase 3: the user's trading notes (slides) and BotCouncil's status. */
+export function journalTools(ctx: ToolCtx) {
+  const { db, userId } = ctx;
+  const fields = {
+    market: z.enum(['futures', 'forex', 'indices', 'crypto', 'other']),
+    instrument: z.string().min(1).describe('e.g. "NQ", "EURUSD", "US30", "BTCUSD"'),
+    account: z.string().optional().describe('e.g. "FTMO 100k", "personal"'),
+    direction: z.enum(['long', 'short']),
+    entry_time: hm.optional(),
+    exit_time: hm.optional(),
+    result_r: z.number().min(-100).max(100).optional().describe('result in R (multiples of planned risk); leave out while open'),
+    result_gbp: z.number().min(-1_000_000).max(1_000_000).optional(),
+    setup: z.string().optional().describe("the setup, in the words of the user's notes"),
+    rules_followed: z.boolean().optional(),
+    note: z.string().optional(),
+  };
+  const tag = (d: string) => {
+    const birth = ctx.rules.profile.birth_date;
+    return `UD ${universalDay(d)}${birth ? `, PD ${personalDay(birth, d)}` : ''}`;
+  };
+  return {
+    log_trade: tool({
+      description: 'Log one trade in the journal. It is tagged with its date\'s Universal/Personal Day automatically.',
+      inputSchema: z.object({ date: date.describe('the day the trade was opened, YYYY-MM-DD, London'), ...fields }),
+      execute: async ({ date, ...t }) => {
+        const { data, error } = await db.from('trades').insert({ user_id: userId, trade_date: date, ...t }).select('id').single();
+        return error ? fail(error.message) : { ok: true, id: data.id, numbers: tag(date) };
+      },
+    }),
+    update_trade: tool({
+      description: 'Edit a logged trade, e.g. add the result once it closes or correct a detail.',
+      inputSchema: z.object({
+        id: z.string(),
+        date: date.optional(),
+        ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v.optional()])),
+      }) as z.ZodType<{ id: string; date?: string } & Record<string, unknown>>,
+      execute: async ({ id, date, ...patch }) => {
+        const body = Object.fromEntries(Object.entries({ ...patch, trade_date: date }).filter(([, v]) => v !== undefined));
+        const { error, count } = await db.from('trades').update(body, { count: 'exact' }).eq('id', id).eq('user_id', userId);
+        return error ? fail(error.message) : count ? { ok: true } : fail('no such trade');
+      },
+    }),
+    delete_trade: tool({
+      description: "Delete a logged trade. Needs the user's explicit yes: confirmed=true only after they agreed.",
+      inputSchema: z.object({ id: z.string(), confirmed: z.boolean() }),
+      execute: async ({ id, confirmed }) => {
+        if (!confirmed) return fail('Ask the user first: deleting needs their explicit yes.');
+        const { error, count } = await db.from('trades').delete({ count: 'exact' }).eq('id', id).eq('user_id', userId);
+        return error ? fail(error.message) : count ? { ok: true } : fail('no such trade');
+      },
+    }),
+    list_trades: tool({
+      description: 'List logged trades, newest first (with ids and day numbers).',
+      inputSchema: z.object({ from: date.optional(), limit: z.number().int().min(1).max(200).default(30) }),
+      execute: async ({ from, limit }) => (await loadTrades(db, userId, from, limit)).map((t) => ({ ...t, numbers: tag(t.trade_date) })),
+    }),
+    journal_report: tool({
+      description:
+        'Journal statistics: overall, rules followed vs broken, by Universal Day, by Personal Day, by market and by setup. Groups with too few trades are flagged. Optionally from a date.',
+      inputSchema: z.object({ from: date.optional() }),
+      execute: async ({ from }) => describeReport(journalReport(await loadTrades(db, userId, from), ctx.rules.profile.birth_date)),
+    }),
+  };
+}
+
 export function freelanceTools({ db, userId }: ToolCtx) {
   const position = z.number().int().min(1).max(100000);
   return {

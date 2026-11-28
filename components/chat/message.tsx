@@ -32,6 +32,11 @@ const TOOL_LABELS: Record<string, string> = {
   list_language_modules: 'Checked language modules',
   complete_language_module: 'Marked a module done',
   add_language_module: 'Wrote a new language module',
+  complete_lesson: 'Marked a lesson done',
+  add_study_note: 'Saved a research note',
+  list_study_notes: 'Checked research notes',
+  update_study_note: 'Edited a research note',
+  delete_study_note: 'Deleted a research note',
   get_progress: 'Checked earned free time',
   add_reward: 'Added a reward',
   update_reward: 'Updated a reward',
@@ -42,6 +47,11 @@ const TOOL_LABELS: Record<string, string> = {
   update_note: 'Edited a slide',
   delete_note: 'Deleted a slide',
   botcouncil_status: 'Checked BotCouncil',
+  log_trade: 'Logged a trade',
+  update_trade: 'Updated a trade',
+  delete_trade: 'Deleted a trade',
+  list_trades: 'Checked the journal',
+  journal_report: 'Ran the journal report',
 };
 
 type ToolPart = { type: string; state?: string; input?: unknown; output?: unknown; errorText?: string };
@@ -77,7 +87,7 @@ function describeInput(name: string, input: unknown): string {
   if (name === 'set_rule') return `${i.path} = ${JSON.stringify(i.value)}`;
   if (typeof i.title === 'string') return i.title;
   if (typeof i.name === 'string') return i.name;
-  if (name === 'log_shift' && typeof i.drops === 'number') return `${i.drops} drops`;
+  if (name === 'log_shift' && typeof i.day_rate === 'number') return `£${i.day_rate}`;
   if (typeof i.query === 'string') return i.query;
   if (typeof i.position === 'number') return `#${i.position}`;
   if (typeof i.date === 'string') return i.date;

@@ -25,9 +25,18 @@ describe('rules', () => {
   });
 
   it('stores only what differs from the defaults', () => {
-    const res = setRule(DEFAULT_RULES, 'finance.per_drop_rate', 1.1);
+    const res = setRule(DEFAULT_RULES, 'finance.day_rate', 140);
     if (!('rules' in res)) throw new Error('expected rules');
-    expect(diffFromDefaults(res.rules)).toEqual({ finance: { per_drop_rate: 1.1 } });
-    expect(resolveRules(diffFromDefaults(res.rules)).finance.per_drop_rate).toBe(1.1);
+    expect(diffFromDefaults(res.rules)).toEqual({ finance: { day_rate: 140 } });
+    expect(resolveRules(diffFromDefaults(res.rules)).finance.day_rate).toBe(140);
+  });
+
+  it('falls back to the default priorities when stored ones name the old uni keys', () => {
+    expect(resolveRules({ priorities: ['exams', 'coursework', 'trading'] }).priorities).toEqual(DEFAULT_RULES.priorities);
+  });
+
+  it('takes a birth date only as YYYY-MM-DD', () => {
+    expect('rules' in setRule(DEFAULT_RULES, 'profile.birth_date', '2004-10-22')).toBe(true);
+    expect('error' in setRule(DEFAULT_RULES, 'profile.birth_date', '22/10/2004')).toBe(true);
   });
 });

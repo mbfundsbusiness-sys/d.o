@@ -16,10 +16,10 @@ export default function AssistantPage({ params }: { params: { assistant: string 
       <ChatView
         assistant="finance"
         title="Finance"
-        placeholder="Log a shift, move money into a pot, add a bill…"
+        placeholder="Add a work day, move money into a pot, add a bill…"
         panelTitle="Money"
         Panel={FinancePanel}
-        starters={["Log today's shift: 07:00 to 15:30, 112 drops", 'How much have I earned this month?', 'Put £50 in a pot', 'What bills and subscriptions do I have?']}
+        starters={['Work day Tuesday 08:00 to 16:30', 'How much have I earned this month?', 'How much should I set aside for tax?', 'Put £50 in a pot']}
       />
     );
   }
@@ -28,11 +28,11 @@ export default function AssistantPage({ params }: { params: { assistant: string 
     return (
       <ChatView
         assistant="scholarship"
-        title="Scholarship"
-        placeholder="Ask about a module, add coursework or an exam, or start a language lesson…"
-        panelTitle="Modules"
+        title="Study"
+        placeholder="Start a lesson, save notes from a video, or set a study goal…"
+        panelTitle="Study"
         Panel={ScholarshipPanel}
-        starters={['Explain nodal analysis with an example', 'Circuits lab report due next Friday, about 4 hours', 'Quiz me on complex numbers', 'Start my next language lesson']}
+        starters={['Teach me my next numerology lesson', 'What are my numbers today?', "Save notes from a Gary video I've watched", 'How should I test numerology on my trades?']}
       />
     );
   }
@@ -44,7 +44,7 @@ export default function AssistantPage({ params }: { params: { assistant: string 
       placeholder="Ask about your notes, save a new note, or check BotCouncil…"
       panelTitle="Notes"
       Panel={FreelancePanel}
-      starters={['Quiz me on breaker blocks', 'Where do my notes cover the London session?', 'How is BotCouncil doing?', 'Save a note: never trade the first hour after NFP']}
+      starters={['Quiz me on breaker blocks', "What does today's number say, and what do my rules say?", 'How is BotCouncil doing?', 'Save a note: never trade the first hour after NFP']}
     />
   );
 }

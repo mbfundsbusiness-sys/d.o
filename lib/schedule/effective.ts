@@ -87,7 +87,7 @@ const isLecture = (b: EffectiveBlock) => /^uni lecture/i.test(b.label);
 function moveWakeEarlier(blocks: EffectiveBlock[], shiftBlocks: EffectiveBlock[]): EffectiveBlock[] {
   const wake = blocks.find(isWake);
   if (!wake) return blocks;
-  // Wake 2h before the first lecture, or 1h before a DPD shift — whichever is earlier.
+  // Wake 2h before the first lecture, or 1h before a work day — whichever is earlier.
   const candidates = [
     ...blocks.filter(isLecture).map((b) => b.startMin - WAKE_LEAD_MIN),
     ...shiftBlocks.map((b) => b.startMin - SHIFT_WAKE_LEAD_MIN),

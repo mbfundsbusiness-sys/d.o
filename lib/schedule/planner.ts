@@ -1,13 +1,13 @@
 import type { PlanKind, StudyKey, TodoItem } from '@/lib/supabase/types';
 import { splitStudy, type ModuleStudy } from '@/lib/scholarship/study';
-import { uniModuleByKey } from '@/lib/uni/modules';
+import { trackByKey } from '@/lib/study/tracks';
 import type { PriorityKey, Rules } from '@/lib/rules';
 import { freeGaps, type DayView, type Gap } from '@/lib/schedule/day';
 import type { Learned } from '@/lib/schedule/learn';
 import { minutesOfDay, minutesToHM } from '@/lib/utils/dates';
 
 // Fills a day's free time around the fixed blocks, in the order the rules give
-// (exams/coursework, trading, BotCouncil, gym, language by default). Anything
+// (trading, study, BotCouncil, gym, language by default). Anything
 // that doesn't fit is returned as `unplaced` so the EA can ask before dropping it.
 
 export type Demand = { title: string; kind: PlanKind; minutes: number; priority: PriorityKey | 'task'; todo_id?: string; module_key?: StudyKey };
@@ -29,7 +29,7 @@ export type PlanContext = {
   gymSessionsThisWeek: number;
   /** Don't plan before this (minutes since midnight); use the current time for today. */
   fromMin?: number;
-  /** Per-module deadlines and recent study, to share study time out (Scholarship). */
+  /** Per-track goals and recent study, to share study time out (Study). */
   study?: ModuleStudy[];
   /** Title of the next language module, used to label the language block. */
   languageTitle?: string;
@@ -47,40 +47,51 @@ export function demandsFor({ day, rules, todos, gymSessionsThisWeek, fromMin = 0
 
   const out: Demand[] = [];
   const rest = day.isRestDay;
-  const academic = todos
-    .filter((t) => !t.completed && (t.category === 'exams' || t.category === 'coursework') && !plannedTodo.has(t.id))
+  // Dated study goals (and any coursework/exams left from uni) are planned one by one.
+  const goals = todos
+    .filter((t) => !t.completed && (t.category === 'study' || t.category === 'exams' || t.category === 'coursework') && !plannedTodo.has(t.id))
     .sort((a, b) => (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999') || a.priority - b.priority);
 
   for (const key of rules.priorities) {
-    if (key === 'exams' || key === 'coursework') {
-      for (const t of academic.filter((x) => x.category === key)) {
+    if (key === 'study') {
+      for (const t of goals) {
         // On a rest day only work that is due now gets planned.
         if (rest && !(t.due_at && t.due_at.slice(0, 10) <= day.date)) continue;
-        const mod = t.module_key && t.module_key !== 'language' ? uniModuleByKey(t.module_key) : undefined;
+        const track = t.module_key && t.module_key !== 'language' ? trackByKey(t.module_key) : undefined;
         out.push({
-          title: mod ? `${mod.short}: ${t.title}` : t.title,
-          kind: key,
+          title: track ? `${track.short}: ${t.title}` : t.title,
+          kind: t.category === 'study' ? 'study' : t.category,
           minutes: t.estimate_min ?? 60,
           priority: key,
           todo_id: t.id,
           ...(t.module_key ? { module_key: t.module_key } : {}),
         });
       }
-      if (key === 'coursework' && !rest) {
-        const studied = already('study') + already('coursework') + already('exams') + out.filter((d) => d.priority === 'exams' || d.priority === 'coursework').reduce((s, d) => s + d.minutes, 0);
-        const left = rules.targets.study_min - studied;
+      if (!rest) {
+        const studied = already('study') + already('coursework') + already('exams') + out.filter((d) => d.priority === 'study').reduce((s, d) => s + d.minutes, 0);
+        let left = rules.targets.study_min - studied;
+        // Economics has its own share of the study time; the other tracks split the rest.
+        const econ = study.find((s) => s.key === 'economics');
+        if (econ) {
+          const econDone = live.filter((p) => p.module_key === 'economics').reduce((t, p) => t + minutesOfDay(p.end_time) - minutesOfDay(p.start_time), 0);
+          const econLeft = Math.min(left, rules.targets.economics_min - econDone);
+          if (econLeft >= MIN_CHUNK) {
+            out.push({ title: `Study: ${econ.short}`, kind: 'study', minutes: econLeft, priority: key, module_key: 'economics' });
+            left -= econLeft;
+          }
+        }
         if (left >= MIN_CHUNK) {
-          const slots = splitStudy(study, left, day.date);
-          if (slots.length === 0) out.push({ title: 'Uni study', kind: 'study', minutes: left, priority: 'coursework' });
-          for (const sl of slots) out.push({ title: `Study: ${sl.short}`, kind: 'study', minutes: sl.minutes, priority: 'coursework', module_key: sl.key });
+          const slots = splitStudy(study.filter((s) => s.key !== 'economics'), left, day.date);
+          if (slots.length === 0) out.push({ title: 'Study', kind: 'study', minutes: left, priority: key });
+          for (const sl of slots) out.push({ title: `Study: ${sl.short}`, kind: 'study', minutes: sl.minutes, priority: key, module_key: sl.key });
         }
       }
       continue;
     }
     if (rest) continue;
     if (key === 'trading') {
-      if (!rules.trading_days.includes(day.dayOfWeek)) continue;
-      push(out, 'Trading', 'trading', rules.targets.trading_min - already('trading'), key);
+      if (rules.trading_days.includes(day.dayOfWeek)) push(out, 'Trading', 'trading', rules.targets.trading_min - already('trading'), key);
+      else push(out, 'Trading review and backtesting', 'trading', rules.targets.trading_review_min - already('trading'), key);
     } else if (key === 'botcouncil') {
       push(out, 'BotCouncil', 'botcouncil', rules.targets.botcouncil_min - already('botcouncil'), key);
     } else if (key === 'gym') {

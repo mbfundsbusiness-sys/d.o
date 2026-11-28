@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import type { ScholarshipSummary } from '@/lib/server/scholarship';
+import { MEANING } from '@/lib/numerology';
 import { daysBetween } from '@/lib/scholarship/study';
 import { apiGet } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -16,6 +17,15 @@ function dueLabel(today: string, due: string) {
   if (d === 0) return { text: 'today', urgent: true };
   if (d === 1) return { text: 'tomorrow', urgent: true };
   return { text: `in ${d}d`, urgent: d <= 7 };
+}
+
+function Num({ label, value }: { label: string; value: number | string }) {
+  return (
+    <div className="rounded-lg border border-border px-2 py-1.5 text-center">
+      <div className="text-lg font-medium tabular-nums">{value}</div>
+      <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</div>
+    </div>
+  );
 }
 
 export function ScholarshipPanel({ refreshKey, ask, draft }: PanelProps) {
@@ -35,56 +45,93 @@ export function ScholarshipPanel({ refreshKey, ask, draft }: PanelProps) {
     load();
   }, [load, refreshKey]);
 
-  if (err) return <p className="p-5 text-sm text-muted-foreground">Couldn&apos;t load your modules.</p>;
+  if (err) return <p className="p-5 text-sm text-muted-foreground">Couldn&apos;t load your study.</p>;
   if (!data) return <Loader2 className="m-5 h-4 w-4 animate-spin text-muted-foreground" />;
 
-  const deadlines = data.modules
-    .flatMap((m) => m.deadlines.map((d) => ({ ...d, module: m.short })))
+  const { numbers } = data;
+  const p = numbers.profile;
+  const goals = data.tracks
+    .flatMap((t) => t.goals.map((g) => ({ ...g, track: t.short })))
     .sort((a, b) => a.due.localeCompare(b.due));
-  const maxMin = Math.max(60, ...data.modules.map((m) => m.recentMin));
 
   return (
     <div className="flex flex-col gap-6 p-5">
       <section>
+        <h2 className="mb-2 font-medium">Your numbers</h2>
+        {p ? (
+          <>
+            <div className="grid grid-cols-4 gap-1.5">
+              <Num label="Life Path" value={p.lifePath} />
+              <Num label="Pers. Year" value={p.personalYear} />
+              <Num label="Pers. Day" value={p.personalDay} />
+              <Num label="Univ. Day" value={numbers.universalDay} />
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Birthday {p.birthday} · {p.zodiac.element} {p.zodiac.animal} · today: {MEANING[p.personalDay]}
+            </p>
+          </>
+        ) : (
+          <button type="button" onClick={() => draft('My date of birth is ')} className="text-left text-xs text-amber-300 underline">
+            Universal Day {numbers.universalDay}. Add your birth date for your personal numbers
+          </button>
+        )}
+      </section>
+
+      <section>
+        <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Tracks · study, last 7 days</h3>
+        {data.tracks.map((t) => (
+          <div key={t.key} className="py-2">
+            <div className="flex items-baseline justify-between text-sm">
+              <span className="truncate">{t.short}</span>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {t.done}/{t.total} ·{' '}
+                <span className={cn(t.recentMin === 0 && 'text-amber-300')}>{hours(t.recentMin)}</span>
+                {t.notes > 0 && ` · ${t.notes} note${t.notes === 1 ? '' : 's'}`}
+              </span>
+            </div>
+            <div className="mt-1 h-1 overflow-hidden rounded bg-muted">
+              <div className="h-full bg-indigo-400" style={{ width: `${(t.done / t.total) * 100}%` }} />
+            </div>
+            <button
+              type="button"
+              onClick={() => ask(t.next ? `Teach me the next ${t.short} lesson: ${t.next.title}` : `I've finished the ${t.short} syllabus. What should I go deeper on?`)}
+              className="mt-2 w-full rounded-md border border-border px-3 py-2 text-left text-sm hover:bg-accent"
+            >
+              {t.next ? (
+                <>
+                  Next: <span className="text-muted-foreground">{t.next.title}</span>
+                </>
+              ) : (
+                'Syllabus done. Go deeper'
+              )}
+            </button>
+          </div>
+        ))}
+        <button type="button" onClick={() => draft('Notes from a Gary the Numbers Guy video: ')} className="mt-1 text-xs text-muted-foreground hover:text-foreground">
+          + Save research notes
+        </button>
+      </section>
+
+      <section>
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="font-medium">Deadlines</h2>
-          <button type="button" onClick={() => draft('New coursework: ')} className="text-xs text-muted-foreground hover:text-foreground">
+          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Goals</h3>
+          <button type="button" onClick={() => draft('Study goal: ')} className="text-xs text-muted-foreground hover:text-foreground">
             + Add
           </button>
         </div>
-        {deadlines.length === 0 && <p className="text-sm text-muted-foreground">None logged. Tell me about coursework or exams and I&apos;ll plan time for them.</p>}
-        {deadlines.map((d) => {
-          const due = dueLabel(data.today, d.due);
+        {goals.length === 0 && <p className="text-sm text-muted-foreground">None set. Give a goal a date and I&apos;ll plan time for it.</p>}
+        {goals.map((g) => {
+          const due = dueLabel(data.today, g.due);
           return (
-            <div key={d.id} className="flex items-baseline justify-between gap-3 py-1.5 text-sm">
+            <div key={g.id} className="flex items-baseline justify-between gap-3 py-1.5 text-sm">
               <span className="min-w-0 flex-1">
-                <span className="block truncate">{d.title}</span>
-                <span className="text-xs text-muted-foreground">
-                  {d.module} · {d.kind === 'exams' ? 'exam' : 'coursework'}
-                </span>
+                <span className="block truncate">{g.title}</span>
+                <span className="text-xs text-muted-foreground">{g.track}</span>
               </span>
               <span className={cn('shrink-0 text-xs tabular-nums', due.urgent ? 'text-amber-300' : 'text-muted-foreground')}>{due.text}</span>
             </div>
           );
         })}
-      </section>
-
-      <section>
-        <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Modules · study, last 7 days</h3>
-        {data.modules.map((m) => (
-          <button key={m.key} type="button" onClick={() => draft(`${m.short}: `)} className="block w-full py-1.5 text-left">
-            <div className="flex items-baseline justify-between text-sm">
-              <span className="truncate">{m.short}</span>
-              <span className={cn('text-xs tabular-nums', m.recentMin === 0 ? 'text-amber-300' : 'text-muted-foreground')}>{hours(m.recentMin)}</span>
-            </div>
-            <div className="mt-1 h-1 overflow-hidden rounded bg-muted">
-              <div className="h-full bg-foreground/70" style={{ width: `${(m.recentMin / maxMin) * 100}%` }} />
-            </div>
-            <div className="mt-0.5 text-xs text-muted-foreground">
-              {m.lectures.map((l) => `${l.day} ${l.start}`).join(', ') || 'No lectures on the timetable'}
-            </div>
-          </button>
-        ))}
       </section>
 
       <section>

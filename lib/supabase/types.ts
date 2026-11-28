@@ -73,7 +73,7 @@ export type UserSettings = {
 
 // --- To-do list ---
 
-/** A dated, one-off work shift (DPD). Rotating rota, so not part of the weekly template. */
+/** A dated work day. Changing rota, so not part of the weekly template. */
 export type WorkShift = {
   id: string;
   user_id: string;
@@ -85,8 +85,10 @@ export type WorkShift = {
   /** What actually happened, logged after the shift. */
   actual_start: string | null;
   actual_end: string | null;
+  /** £ for the day, copied from rules.finance.day_rate when the shift is added. */
+  day_rate: number | null;
+  /** Legacy DPD shifts: parcels delivered and £ per parcel. */
   drops: number | null;
-  /** £ per drop for this shift; null = use rules.finance.per_drop_rate. */
   rate_per_drop: number | null;
   created_at: string;
   updated_at: string;
@@ -104,12 +106,13 @@ export type TodoItem = {
   /** 1 = most important .. 5 = least. */
   priority: number;
   estimate_min: number | null;
-  /** The uni module (or the language course) this belongs to. */
+  /** The study track (or the language course) this belongs to. */
   module_key: StudyKey | null;
   created_at: string;
 };
 
-export type StudyKey = 'programming' | 'circuits' | 'maths' | 'engsci' | 'language';
+/** Study tracks (lib/study/tracks.ts) and the language course. */
+export type StudyKey = 'economics' | 'numerology' | 'trading_edge' | 'money' | 'language';
 
 export type PlanKind = 'exams' | 'coursework' | 'study' | 'trading' | 'botcouncil' | 'gym' | 'language' | 'task' | 'other';
 export type PlanStatus = 'planned' | 'done' | 'skipped' | 'dropped';

@@ -15,7 +15,7 @@ export default function EAHome() {
       panelTitle="Today"
       Panel={TodayPanel}
       onOpen={openBrief}
-      starters={['Plan my day', "What's next?", 'I did BotCouncil, 60 min', 'Add coursework: circuits lab report due Friday, about 3 hours']}
+      starters={['Plan my day', "What's next?", 'I did BotCouncil, 60 min', 'Work day Thursday 07:00 to 15:00']}
     />
   );
 }

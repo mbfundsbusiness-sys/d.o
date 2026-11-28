@@ -5,12 +5,16 @@ import ReactMarkdown from 'react-markdown';
 import { ChevronLeft, ChevronRight, Loader2, Maximize2, Upload, X } from 'lucide-react';
 import type { BotCouncilResult } from '@/lib/server/botcouncil';
 import type { TradingNote } from '@/lib/server/notes';
+import type { Group, JournalReport, Stats, Trade } from '@/lib/trading/journal';
+import { MIN_SAMPLE } from '@/lib/trading/journal';
+import type { DayNumbers } from '@/lib/numerology';
 import { supabase } from '@/lib/supabase/client';
 import { apiGet, apiPost } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import type { PanelProps } from '@/components/chat/chat-view';
 
-type FreelanceData = { notes: TradingNote[]; botcouncil: BotCouncilResult };
+type Journal = { recent: Trade[]; month: Stats; all: JournalReport; numbers: DayNumbers };
+type FreelanceData = { notes: TradingNote[]; botcouncil: BotCouncilResult; journal: Journal };
 
 const SLIDE_KEY = 'do.freelance.slide';
 
@@ -91,7 +95,91 @@ function Slide({ note, big }: { note: TradingNote; big?: boolean }) {
   );
 }
 
-export function FreelancePanel({ refreshKey, ask }: PanelProps) {
+const r = (n: number | null) => (n == null ? '–' : `${n > 0 ? '+' : ''}${n}R`);
+const short = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+function NumberTable({ title, groups }: { title: string; groups: Group[] }) {
+  if (groups.length === 0) return null;
+  return (
+    <div>
+      <div className="mb-1 text-xs text-muted-foreground">{title}</div>
+      <div className="grid grid-cols-[2.5rem_1fr_1fr_1fr] gap-x-2 text-xs tabular-nums">
+        <span className="text-muted-foreground">#</span>
+        <span className="text-muted-foreground">trades</span>
+        <span className="text-muted-foreground">win</span>
+        <span className="text-muted-foreground">avg</span>
+        {groups.map((g) => (
+          <div key={g.key} className={cn('contents', !g.stats.enough && 'text-muted-foreground/60')}>
+            <span>{g.key}</span>
+            <span>{g.stats.closed}</span>
+            <span>{g.stats.winRate == null ? '–' : `${g.stats.winRate}%`}</span>
+            <span>{r(g.stats.avgR)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function JournalCard({ data, ask, draft }: { data: Journal; ask: PanelProps['ask']; draft: PanelProps['draft'] }) {
+  const m = data.month;
+  const p = data.numbers.profile;
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex items-baseline justify-between">
+        <h2 className="font-medium">Trade journal</h2>
+        <button type="button" onClick={() => draft('Log a trade: ')} className="text-xs text-muted-foreground hover:text-foreground">
+          + Log trade
+        </button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Today: Universal Day {data.numbers.universalDay}
+        {p && ` · Personal Day ${p.personalDay}`}
+      </p>
+      {data.all.overall.trades === 0 ? (
+        <p className="text-sm text-muted-foreground">No trades yet. Tell me each trade as you take it: market, direction, result in R and £, setup, rules followed.</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-lg border border-border p-2">
+              <div className="text-base font-medium tabular-nums">{m.winRate == null ? '–' : `${m.winRate}%`}</div>
+              <div className="text-[10px] uppercase text-muted-foreground">win, 30d</div>
+            </div>
+            <div className="rounded-lg border border-border p-2">
+              <div className="text-base font-medium tabular-nums">{r(m.totalR)}</div>
+              <div className="text-[10px] uppercase text-muted-foreground">{m.closed} trades</div>
+            </div>
+            <div className="rounded-lg border border-border p-2">
+              <div className={cn('text-base font-medium tabular-nums', m.rulesPct != null && m.rulesPct < 80 && 'text-amber-300')}>{m.rulesPct == null ? '–' : `${m.rulesPct}%`}</div>
+              <div className="text-[10px] uppercase text-muted-foreground">rules kept</div>
+            </div>
+          </div>
+          <div>
+            {data.recent.map((t) => (
+              <div key={t.id} className="flex items-center justify-between gap-2 py-1 text-sm">
+                <span className="truncate">
+                  {short(t.trade_date)} · {t.instrument} {t.direction}
+                  {t.rules_followed === false && <span className="ml-1 text-xs text-amber-300">rules broken</span>}
+                </span>
+                <span className={cn('shrink-0 tabular-nums', (t.result_r ?? 0) > 0 ? 'text-emerald-400' : (t.result_r ?? 0) < 0 ? 'text-red-400' : 'text-muted-foreground')}>
+                  {t.result_r == null ? 'open' : r(t.result_r)}
+                </span>
+              </div>
+            ))}
+          </div>
+          <NumberTable title="By Personal Day" groups={data.all.byPersonalDay ?? []} />
+          <NumberTable title="By Universal Day" groups={data.all.byUniversalDay} />
+          <p className="text-[11px] text-muted-foreground">Greyed rows have fewer than {MIN_SAMPLE} trades, too few to mean anything yet.</p>
+          <button type="button" onClick={() => ask('Review my trade journal: process first, then what the numbers show.')} className="self-start rounded-md border border-border px-2 py-1 text-xs hover:bg-accent">
+            Review my journal
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
+export function FreelancePanel({ refreshKey, ask, draft }: PanelProps) {
   const [data, setData] = useState<FreelanceData | null>(null);
   const [err, setErr] = useState(false);
   const [i, setI] = useState(0);
@@ -172,6 +260,8 @@ export function FreelancePanel({ refreshKey, ask }: PanelProps) {
 
   return (
     <div className="flex flex-col gap-6 p-5">
+      {data.journal && <JournalCard data={data.journal} ask={ask} draft={draft} />}
+
       <BotCouncilCard data={data.botcouncil} ask={ask} />
 
       <section className="flex flex-col gap-3">

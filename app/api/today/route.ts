@@ -3,6 +3,7 @@ import { requireUser, unauthorized } from '@/lib/server/auth';
 import { loadDay, loadRules, openTodos } from '@/lib/server/data';
 import { loadProgress } from '@/lib/server/progress';
 import { addDaysISO, londonNow } from '@/lib/utils/dates';
+import { dayNumbers } from '@/lib/numerology';
 
 export const runtime = 'nodejs';
 
@@ -26,5 +27,6 @@ export async function GET(req: Request) {
     rulesText: describeRules(rules),
     ledger: progress.ledger,
     rewards: progress.rewards,
+    numbers: dayNumbers(now.dateISO, rules.profile.birth_date),
   });
 }

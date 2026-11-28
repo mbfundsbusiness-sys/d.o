@@ -6,27 +6,27 @@ const m = (key: ModuleStudy['key'], nextDue: string | null, recentMin: number): 
 
 describe('study split', () => {
   it('ranks a sooner deadline higher', () => {
-    expect(studyScore(m('maths', '2026-11-02', 60), TODAY)).toBeGreaterThan(studyScore(m('circuits', '2026-12-10', 60), TODAY));
+    expect(studyScore(m('numerology', '2026-11-02', 60), TODAY)).toBeGreaterThan(studyScore(m('trading_edge', '2026-12-10', 60), TODAY));
   });
 
-  it('ranks a module studied less this week higher', () => {
-    expect(studyScore(m('maths', null, 0), TODAY)).toBeGreaterThan(studyScore(m('circuits', null, 240), TODAY));
+  it('ranks a track studied less this week higher', () => {
+    expect(studyScore(m('numerology', null, 0), TODAY)).toBeGreaterThan(studyScore(m('trading_edge', null, 240), TODAY));
   });
 
-  it('gives a starved module a slot even when another deadline is close', () => {
-    const slots = splitStudy([m('circuits', '2026-11-01', 120), m('maths', '2026-11-03', 120), m('engsci', null, 0)], 120, TODAY);
-    expect(slots.map((s) => s.key)).toEqual(['circuits', 'engsci']);
+  it('gives a starved track a slot even when another deadline is close', () => {
+    const slots = splitStudy([m('trading_edge', '2026-11-01', 120), m('numerology', '2026-11-03', 120), m('money', null, 0)], 120, TODAY);
+    expect(slots.map((s) => s.key)).toEqual(['trading_edge', 'money']);
     expect(slots.reduce((t, s) => t + s.minutes, 0)).toBe(120);
     expect(slots.every((s) => s.minutes >= 30)).toBe(true);
   });
 
   it('uses one module when there is under 90 minutes', () => {
-    expect(splitStudy([m('circuits', null, 30), m('maths', null, 30)], 60, TODAY)).toHaveLength(1);
-    expect(splitStudy([m('circuits', null, 30)], 20, TODAY)).toEqual([]);
+    expect(splitStudy([m('trading_edge', null, 30), m('numerology', null, 30)], 60, TODAY)).toHaveLength(1);
+    expect(splitStudy([m('trading_edge', null, 30)], 20, TODAY)).toEqual([]);
   });
 
-  it('over a week every module gets time', () => {
-    const mods = [m('programming', null, 0), m('circuits', '2026-11-05', 0), m('maths', null, 0), m('engsci', null, 0)];
+  it('over a week every track gets time', () => {
+    const mods = [m('numerology', null, 0), m('trading_edge', '2026-11-05', 0), m('money', null, 0)];
     const seen = new Set<string>();
     for (let d = 0; d < 7; d++) {
       for (const s of splitStudy(mods, 90, TODAY)) {
@@ -34,6 +34,6 @@ describe('study split', () => {
         mods.find((x) => x.key === s.key)!.recentMin += s.minutes;
       }
     }
-    expect(seen.size).toBe(4);
+    expect(seen.size).toBe(3);
   });
 });

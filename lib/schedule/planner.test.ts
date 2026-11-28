@@ -10,11 +10,11 @@ const block = (label: string, day: number, start: string, end: string, activity_
 });
 const shift = (date: string, start: string, end: string): WorkShift => ({
   id: 's1', user_id: 'u', shift_date: date, start_time: start, end_time: end, title: 'DPD', note: null,
-  actual_start: null, actual_end: null, drops: null, rate_per_drop: null, created_at: '', updated_at: '',
+  actual_start: null, actual_end: null, day_rate: 125, drops: null, rate_per_drop: null, created_at: '', updated_at: '',
 });
 const todo = (over: Partial<TodoItem>): TodoItem => ({
   id: 't1', user_id: 'u', title: 'Lab report', notes: null, due_at: null, completed: false, completed_at: null,
-  category: 'coursework', priority: 3, estimate_min: 120, module_key: null, created_at: '', ...over,
+  category: 'study', priority: 3, estimate_min: 120, module_key: null, created_at: '', ...over,
 });
 
 const THU = '2026-10-29'; // Thursday: three lectures
@@ -57,13 +57,31 @@ describe('planner', () => {
     }
   });
 
-  it('puts coursework before trading, BotCouncil, gym and language', () => {
-    const d = day(TUE);
-    const { items } = planDay({ day: d, rules: DEFAULT_RULES, todos: [todo({})], gymSessionsThisWeek: 0 });
-    const order = items.map((i) => i.kind);
-    expect(order[0]).toBe('coursework');
-    expect(items.find((i) => i.kind === 'coursework')?.todo_id).toBe('t1');
-    expect(order).toEqual(expect.arrayContaining(['trading', 'botcouncil', 'gym', 'language']));
+  it('plans a study goal with its track in the title', () => {
+    const { items } = planDay({ day: day(TUE), rules: DEFAULT_RULES, todos: [todo({ title: 'Life Path notes', module_key: 'numerology' })], gymSessionsThisWeek: 0 });
+    expect(items.find((i) => i.todo_id === 't1')).toMatchObject({ kind: 'study', title: 'Numerology: Life Path notes', module_key: 'numerology' });
+    expect(items.map((i) => i.kind)).toEqual(expect.arrayContaining(['trading', 'botcouncil', 'gym']));
+  });
+
+  it('puts trading first when the day is short', () => {
+    const rules: Rules = { ...DEFAULT_RULES, wind_down: '13:00' };
+    const { items, unplaced } = planDay({ day: day(TUE, rules), rules, todos: [todo({})], gymSessionsThisWeek: 0 });
+    expect(items.filter((i) => i.kind === 'trading').length).toBeGreaterThan(0);
+    expect(unplaced.map((u) => u.title)).toContain('Lab report');
+  });
+
+  it('gives economics its hour and shares the rest of the study time', () => {
+    const study = [
+      { key: 'economics' as const, short: 'Economics, Central banks', nextDue: null, recentMin: 300 },
+      { key: 'numerology' as const, short: 'Numerology, Your Life Path (11)', nextDue: null, recentMin: 0 },
+      { key: 'money' as const, short: 'Money', nextDue: null, recentMin: 120 },
+    ];
+    const { items } = planDay({ day: day(TUE), rules: DEFAULT_RULES, todos: [], gymSessionsThisWeek: 0, study });
+    const blocks = items.filter((i) => i.kind === 'study');
+    const mins = (b: { start: string; end: string }) => Number(b.end.slice(0, 2)) * 60 + Number(b.end.slice(3)) - Number(b.start.slice(0, 2)) * 60 - Number(b.start.slice(3));
+    expect(blocks.filter((b) => b.module_key === 'economics').reduce((t, b) => t + mins(b), 0)).toBe(60);
+    expect(blocks.find((b) => b.module_key === 'numerology')?.title).toBe('Study: Numerology, Your Life Path (11)');
+    expect(blocks.reduce((t, b) => t + mins(b), 0)).toBe(DEFAULT_RULES.targets.study_min);
   });
 
   it('reports what does not fit instead of dropping it silently', () => {
@@ -78,10 +96,12 @@ describe('planner', () => {
     expect(items).toEqual([]);
   });
 
-  it('skips gym once the weekly target is met, and trading off market days', () => {
+  it('skips gym once the weekly target is met; off market days trading is a shorter review', () => {
     const sun = '2026-11-01';
     const { items } = planDay({ day: day(sun), rules: DEFAULT_RULES, todos: [], gymSessionsThisWeek: 3 });
-    expect(items.some((i) => i.kind === 'gym' || i.kind === 'trading')).toBe(false);
+    expect(items.some((i) => i.kind === 'gym')).toBe(false);
+    const review = items.filter((i) => i.kind === 'trading');
+    expect(review.map((i) => i.title)).toEqual(['Trading review and backtesting']);
   });
 
   it('works around a shift', () => {

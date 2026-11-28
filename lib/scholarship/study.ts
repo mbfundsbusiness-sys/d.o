@@ -1,22 +1,22 @@
-import type { UniModuleKey } from '@/lib/uni/modules';
+import type { TrackKey } from '@/lib/study/tracks';
 import { addDaysISO } from '@/lib/utils/dates';
 
-// "Sooner modules get priority, but all modules get hours."
-// Each day's study time goes to the modules with the highest score: a module
-// with a deadline coming up scores higher, and a module that has had a lot of
-// study this week scores lower. A module with no study at all in the last week
-// always gets a slot, so nothing is starved however far off its deadline is.
+// "Sooner goals get priority, but every track gets hours."
+// Each day's study time goes to the tracks with the highest score: a track with a
+// study goal due soon scores higher, and a track that has had a lot of study this
+// week scores lower. A track with no study at all in the last week always gets a
+// slot, so nothing is starved.
 
 export type ModuleStudy = {
-  key: UniModuleKey;
+  key: TrackKey;
   short: string;
-  /** Next coursework/exam due date (YYYY-MM-DD), if any. */
+  /** Next study goal's due date (YYYY-MM-DD), if any. */
   nextDue: string | null;
   /** Minutes studied (done blocks) in the last 7 days. */
   recentMin: number;
 };
 
-export type StudySlot = { key: UniModuleKey; short: string; minutes: number };
+export type StudySlot = { key: TrackKey; short: string; minutes: number };
 
 const MIN_CHUNK = 30;
 

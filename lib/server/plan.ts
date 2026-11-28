@@ -24,7 +24,7 @@ export async function replanDay(db: SupabaseClient, userId: string, date: string
   const [day, todos, studied, gym, progress] = await Promise.all([
     loadDay(db, userId, date, rules),
     openTodos(db, userId),
-    studyInputs(db, userId, date),
+    studyInputs(db, userId, rules, date),
     db
       .from('plan_items')
       .select('id', { count: 'exact', head: true })

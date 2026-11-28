@@ -6,16 +6,16 @@ import { z } from 'zod';
 
 const hm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'use 24h HH:MM');
 
-export const PRIORITY_KEYS = ['exams', 'coursework', 'trading', 'botcouncil', 'gym', 'language'] as const;
+export const PRIORITY_KEYS = ['trading', 'study', 'botcouncil', 'gym', 'language'] as const;
 export type PriorityKey = (typeof PRIORITY_KEYS)[number];
 
 export const rulesSchema = z.object({
   wake: z.object({
     /** Wake time on a day with nothing early. */
     default: hm,
-    /** Wake this long before the first lecture. */
+    /** Wake this long before the first lecture (none since leaving uni; kept for the timetable logic). */
     lecture_lead_min: z.number().int().min(0).max(300),
-    /** Wake this long before a DPD shift. */
+    /** Wake this long before a work day starts. */
     shift_lead_min: z.number().int().min(0).max(300),
   }),
   /** Planner stops placing flexible work after this time. */
@@ -24,8 +24,14 @@ export const rulesSchema = z.object({
   rest_days: z.array(z.number().int().min(0).max(6)),
   /** Daily minutes the planner tries to fit for each flexible activity. 0 = skip. */
   targets: z.object({
+    /** All study, economics included. */
     study_min: z.number().int().min(0).max(600),
+    /** The part of study_min that goes to economics. */
+    economics_min: z.number().int().min(0).max(600),
+    /** On trading days. */
     trading_min: z.number().int().min(0).max(600),
+    /** Review and backtesting on the days that aren't trading days (weekends). */
+    trading_review_min: z.number().int().min(0).max(600),
     botcouncil_min: z.number().int().min(0).max(600),
     gym_min: z.number().int().min(0).max(300),
     language_min: z.number().int().min(0).max(300),
@@ -38,9 +44,14 @@ export const rulesSchema = z.object({
   priorities: z.array(z.enum(PRIORITY_KEYS)),
   /** Minimum gap the planner leaves between blocks. */
   buffer_min: z.number().int().min(0).max(60),
+  /** About the user, for numerology (Life Path, Personal Year/Day). */
+  profile: z.object({
+    /** YYYY-MM-DD; null until the user gives it. */
+    birth_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'use YYYY-MM-DD').nullable(),
+  }),
   finance: z.object({
-    /** £ per parcel delivered; null until known. */
-    per_drop_rate: z.number().min(0).max(50).nullable(),
+    /** £ paid per work day (self-employed). Stored on each shift when it is added. */
+    day_rate: z.number().min(0).max(5000).nullable(),
     /** Share of self-employed earnings to set aside for tax and NI. */
     tax_set_aside_pct: z.number().min(0).max(60),
   }),
@@ -80,12 +91,13 @@ export const DEFAULT_RULES: Rules = {
   wake: { default: '09:00', lecture_lead_min: 120, shift_lead_min: 60 },
   wind_down: '22:30',
   rest_days: [],
-  targets: { study_min: 90, trading_min: 120, botcouncil_min: 60, gym_min: 45, language_min: 30 },
+  targets: { study_min: 120, economics_min: 60, trading_min: 180, trading_review_min: 60, botcouncil_min: 60, gym_min: 45, language_min: 30 },
   trading_days: [1, 2, 3, 4, 5],
   gym_sessions_per_week: 3,
-  priorities: ['exams', 'coursework', 'trading', 'botcouncil', 'gym', 'language'],
+  priorities: ['trading', 'study', 'botcouncil', 'gym', 'language'],
   buffer_min: 10,
-  finance: { per_drop_rate: null, tax_set_aside_pct: 20 },
+  profile: { birth_date: null },
+  finance: { day_rate: 125, tax_set_aside_pct: 20 },
   pings: {
     morning_brief: true,
     evening_review: true,
@@ -124,7 +136,7 @@ export function resolveRules(stored: unknown): Rules {
 }
 
 /**
- * Sets one rule by dotted path ("targets.gym_min", "rest_days", "finance.per_drop_rate").
+ * Sets one rule by dotted path ("targets.gym_min", "rest_days", "finance.day_rate").
  * Returns the new full rules or an error message the assistant can relay.
  */
 export function setRule(current: Rules, path: string, value: unknown): { rules: Rules } | { error: string } {
@@ -171,9 +183,10 @@ export function describeRules(r: Rules): string {
   return [
     `wake.default=${r.wake.default}, wake.lecture_lead_min=${r.wake.lecture_lead_min}, wake.shift_lead_min=${r.wake.shift_lead_min}, wind_down=${r.wind_down}`,
     `rest_days=${days(r.rest_days)}, trading_days=${days(r.trading_days)}, gym_sessions_per_week=${r.gym_sessions_per_week}, buffer_min=${r.buffer_min}`,
-    `targets (min/day): study=${r.targets.study_min}, trading=${r.targets.trading_min}, botcouncil=${r.targets.botcouncil_min}, gym=${r.targets.gym_min}, language=${r.targets.language_min}`,
+    `targets (min/day): trading=${r.targets.trading_min} on trading days, trading_review=${r.targets.trading_review_min} on other days, study=${r.targets.study_min} (of which economics=${r.targets.economics_min}), botcouncil=${r.targets.botcouncil_min}, gym=${r.targets.gym_min}, language=${r.targets.language_min}`,
     `priorities (first wins when time is short): ${r.priorities.join(' > ')}`,
-    `finance: per_drop_rate=${r.finance.per_drop_rate ?? 'unknown'}, tax_set_aside_pct=${r.finance.tax_set_aside_pct}`,
+    `profile: birth_date=${r.profile.birth_date ?? 'unknown'}`,
+    `finance: day_rate=${r.finance.day_rate ?? 'unknown'}, tax_set_aside_pct=${r.finance.tax_set_aside_pct}`,
     `pings: morning_brief=${r.pings.morning_brief}, evening_review=${r.pings.evening_review}@${r.pings.evening_review_time}, slacking_callouts=${r.pings.slacking_callouts} (grace ${r.pings.slacking_grace_min} min), quiet ${r.pings.quiet_start}-${r.pings.quiet_end}`,
     `tone=${r.tone}`,
     `rewards: earn_per_hour=${r.rewards.earn_per_hour} min free per hour done, miss_penalty_per_hour=${r.rewards.miss_penalty_per_hour}, streak_pct=${r.rewards.streak_pct}`,

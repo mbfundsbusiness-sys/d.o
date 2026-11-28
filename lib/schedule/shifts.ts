@@ -1,7 +1,7 @@
 import type { WorkShift } from '@/lib/supabase/types';
 import { addDaysISO } from '@/lib/utils/dates';
 
-export const DEFAULT_SHIFT_TITLE = 'DPD Hounslow West TW3 TW4';
+export const DEFAULT_SHIFT_TITLE = 'Work';
 
 /** Shifts whose date is `dateISO`, earliest first. */
 export function shiftsOn(shifts: WorkShift[], dateISO: string): WorkShift[] {

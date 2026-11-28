@@ -9,7 +9,7 @@ export type FinanceSummary = {
   today: string;
   thisMonth: MonthEarnings;
   lastMonth: MonthEarnings;
-  recentShifts: (ShiftPay & { start: string; end: string; logged: boolean })[];
+  recentShifts: (ShiftPay & { start: string; end: string })[];
   upcomingShifts: { id: string; date: string; start: string; end: string }[];
   bills: (Bill & { monthly: number })[];
   billsMonthly: number;
@@ -40,7 +40,7 @@ export async function financeSummary(db: SupabaseClient, userId: string, rules: 
   const pots = (potsRes.data ?? []) as WishlistItem[];
   const items = (itemsRes.data ?? []) as PotItem[];
   const pay = (payRes.data ?? null) as PaySettings | null;
-  const { per_drop_rate: rate, tax_set_aside_pct: tax } = rules.finance;
+  const { tax_set_aside_pct: tax } = rules.finance;
 
   const active = bills.filter((b) => b.active);
   const sum = (xs: { monthly: number }[]) => Math.round(xs.reduce((t, b) => t + b.monthly, 0) * 100) / 100;
@@ -69,15 +69,15 @@ export async function financeSummary(db: SupabaseClient, userId: string, rules: 
 
   return {
     today,
-    thisMonth: monthEarnings(month, shifts, rate, tax),
-    lastMonth: monthEarnings(last, shifts, rate, tax),
+    thisMonth: monthEarnings(month, shifts, today, tax),
+    lastMonth: monthEarnings(last, shifts, today, tax),
     recentShifts: shifts
       .filter((s) => s.shift_date <= today)
       .slice(-10)
       .reverse()
-      .map((s) => ({ ...shiftPay(s, rate), start: (s.actual_start ?? s.start_time).slice(0, 5), end: (s.actual_end ?? s.end_time).slice(0, 5), logged: s.drops != null })),
+      .map((s) => ({ ...shiftPay(s), start: (s.actual_start ?? s.start_time).slice(0, 5), end: (s.actual_end ?? s.end_time).slice(0, 5) })),
     upcomingShifts: shifts
-      .filter((s) => s.shift_date > today || (s.shift_date === today && s.drops == null))
+      .filter((s) => s.shift_date > today)
       .map((s) => ({ id: s.id, date: s.shift_date, start: s.start_time.slice(0, 5), end: s.end_time.slice(0, 5) })),
     bills,
     billsMonthly: sum(active.filter((b) => b.kind !== 'subscription')),
@@ -92,11 +92,11 @@ export async function financeSummary(db: SupabaseClient, userId: string, rules: 
 export function describeFinance(f: FinanceSummary): string {
   const m = f.thisMonth;
   const lines = [
-    `This month (${m.month}): ${m.shiftsWorked} shifts logged, ${m.drops} drops, earned £${m.earned}${m.unpricedDrops ? ` (+${m.unpricedDrops} drops not priced: per-drop rate unknown)` : ''}, set aside for tax £${m.taxSetAside}, after tax £${m.afterTax}${m.perHour ? `, £${m.perHour}/h` : ''}.`,
-    `Last month (${f.lastMonth.month}): earned £${f.lastMonth.earned}, ${f.lastMonth.drops} drops.`,
-    'Recent shifts:',
-    ...f.recentShifts.map((s) => `  ${s.date} ${s.start}-${s.end} ${s.logged ? `${s.drops} drops${s.pay != null ? ` = £${s.pay}` : ''}` : 'NOT LOGGED'} id=${s.id}`),
-    'Upcoming shifts:',
+    `This month (${m.month}) so far: ${m.daysWorked} work days, earned £${m.earned}${m.unpricedDays ? ` (+${m.unpricedDays} days with no rate)` : ''}, set aside for tax £${m.taxSetAside}, after tax £${m.afterTax}${m.perHour ? `, £${m.perHour}/h` : ''}.`,
+    `Last month (${f.lastMonth.month}): ${f.lastMonth.daysWorked} days, earned £${f.lastMonth.earned}.`,
+    'Recent work days:',
+    ...f.recentShifts.map((s) => `  ${s.date} ${s.start}-${s.end} ${s.pay != null ? `£${s.pay}` : s.drops != null ? `${s.drops} drops (old DPD, no rate)` : 'no rate'} id=${s.id}`),
+    'Upcoming work days:',
     ...f.upcomingShifts.map((s) => `  ${s.date} ${s.start}-${s.end} id=${s.id}`),
     `Bills £${f.billsMonthly}/mo, subscriptions £${f.subsMonthly}/mo:`,
     ...f.bills.map((b) => `  ${b.active ? '' : '(off) '}${b.name} [${b.kind}] £${b.amount}/${b.cadence}${b.due_dom ? ` due day ${b.due_dom}` : ''} id=${b.id}`),

@@ -43,62 +43,48 @@ export function FinancePanel({ refreshKey, draft }: PanelProps) {
 
   const { summary: f, rules } = data;
   const m = f.thisMonth;
-  const rate = rules.finance.per_drop_rate;
-  const unlogged = f.recentShifts.filter((s) => !s.logged);
+  const rate = rules.finance.day_rate;
 
   return (
     <div className="flex flex-col gap-6 p-5">
       <section>
         <h2 className="mb-2 font-medium">This month</h2>
         <div className="grid grid-cols-2 gap-2">
-          <Stat label="Earned" value={gbp(m.earned)} sub={`${m.drops} drops, ${m.shiftsWorked} shifts`} />
+          <Stat label="Earned" value={gbp(m.earned)} sub={`${m.daysWorked} work day${m.daysWorked === 1 ? '' : 's'} so far`} />
           <Stat label={`Tax set-aside (${rules.finance.tax_set_aside_pct}%)`} value={gbp(m.taxSetAside)} sub={`${gbp(m.afterTax)} after tax`} />
         </div>
-        {rate == null && (
-          <button type="button" onClick={() => draft('My per-drop rate is £')} className="mt-2 text-left text-xs text-amber-300 underline">
-            Per-drop rate not set, so drops can&apos;t be priced yet. Set it
+        {rate == null ? (
+          <button type="button" onClick={() => draft('My day rate is £')} className="mt-2 text-left text-xs text-amber-300 underline">
+            Day rate not set. Set it
           </button>
-        )}
-        {m.unpricedDrops > 0 && rate != null && <p className="mt-2 text-xs text-muted-foreground">{m.unpricedDrops} drops have no rate.</p>}
-      </section>
-
-      {unlogged.length > 0 && (
-        <section>
-          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Shifts to log</h3>
-          {unlogged.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => draft(`Log my shift on ${short(s.date)} (${s.start}-${s.end}): drops `)}
-              className="flex w-full items-center justify-between py-1.5 text-left text-sm hover:text-foreground"
-            >
-              <span>{short(s.date)}</span>
-              <span className="text-xs text-amber-300">
-                {s.start}-{s.end}, drops?
-              </span>
-            </button>
-          ))}
-        </section>
-      )}
-
-      <section>
-        <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Recent shifts</h3>
-        {f.recentShifts.filter((s) => s.logged).length === 0 && <p className="text-sm text-muted-foreground">None logged yet.</p>}
-        {f.recentShifts
-          .filter((s) => s.logged)
-          .map((s) => (
-            <div key={s.id} className="flex items-center justify-between py-1 text-sm">
-              <span>{short(s.date)}</span>
-              <span className="tabular-nums text-muted-foreground">
-                {s.drops} drops{s.pay != null ? ` · ${gbp(s.pay)}` : ''}
-              </span>
-            </div>
-          ))}
-        {f.upcomingShifts.length > 0 && (
+        ) : (
           <p className="mt-2 text-xs text-muted-foreground">
-            Next: {f.upcomingShifts.slice(0, 3).map((s) => `${short(s.date)} ${s.start}`).join(', ')}
+            {gbp(rate)} a day · last month {gbp(f.lastMonth.earned)}
           </p>
         )}
+      </section>
+
+      <section>
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Work days</h3>
+          <button type="button" onClick={() => draft('Work day ')} className="text-xs text-muted-foreground hover:text-foreground">
+            + Add
+          </button>
+        </div>
+        {f.upcomingShifts.length > 0 && (
+          <p className="mb-2 text-xs text-muted-foreground">
+            Next: {f.upcomingShifts.slice(0, 4).map((s) => `${short(s.date)} ${s.start}`).join(', ')}
+          </p>
+        )}
+        {f.recentShifts.length === 0 && <p className="text-sm text-muted-foreground">None yet. Tell me when you&apos;re booked in.</p>}
+        {f.recentShifts.map((s) => (
+          <div key={s.id} className="flex items-center justify-between py-1 text-sm">
+            <span>{short(s.date)}</span>
+            <span className="tabular-nums text-muted-foreground">
+              {s.pay != null ? gbp(s.pay) : s.drops != null ? `${s.drops} drops (DPD)` : 'no rate'}
+            </span>
+          </div>
+        ))}
       </section>
 
       <section>

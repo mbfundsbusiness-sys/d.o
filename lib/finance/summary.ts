@@ -2,34 +2,31 @@ import type { Bill, PotItem, WishlistItem, WorkShift } from '@/lib/supabase/type
 import { potStats, type PotStats } from '@/lib/finance/pots';
 import { minutesOfDay } from '@/lib/utils/dates';
 
-// DPD: self-employed, paid per parcel, monthly. Van fuel is covered, so there are
-// no running costs to deduct; only tax/NI is set aside.
+// Work is self-employed on a flat day rate, stored on each shift when it is added
+// (so a rate change never rewrites past pay). Old DPD shifts were paid per parcel and
+// keep their drops. Only tax/NI is set aside.
 
 export type ShiftPay = {
   id: string;
   date: string;
+  /** Legacy DPD shifts only. */
   drops: number | null;
-  rate: number | null;
-  /** null until both drops and a rate are known. */
+  /** null when the shift has no rate (an old DPD shift whose per-drop rate was never known). */
   pay: number | null;
   hours: number | null;
 };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-export function shiftPay(s: WorkShift, defaultRate: number | null): ShiftPay {
-  const rate = s.rate_per_drop != null ? Number(s.rate_per_drop) : defaultRate;
+export function shiftPay(s: WorkShift): ShiftPay {
   const start = s.actual_start ?? s.start_time;
   const end = s.actual_end ?? s.end_time;
   const mins = start && end ? minutesOfDay(end) - minutesOfDay(start) : null;
-  return {
-    id: s.id,
-    date: s.shift_date,
-    drops: s.drops,
-    rate,
-    pay: s.drops != null && rate != null ? round2(s.drops * rate) : null,
-    hours: mins != null && mins > 0 ? round2(mins / 60) : null,
-  };
+  const pay =
+    s.day_rate != null ? round2(Number(s.day_rate))
+    : s.drops != null && s.rate_per_drop != null ? round2(s.drops * Number(s.rate_per_drop))
+    : null;
+  return { id: s.id, date: s.shift_date, drops: s.drops, pay, hours: mins != null && mins > 0 ? round2(mins / 60) : null };
 }
 
 export function monthlyEquivalent(b: Pick<Bill, 'amount' | 'cadence'>): number {
@@ -41,35 +38,30 @@ export function monthlyEquivalent(b: Pick<Bill, 'amount' | 'cadence'>): number {
 
 export type MonthEarnings = {
   month: string; // YYYY-MM
-  shiftsWorked: number;
-  drops: number;
-  /** Drops on shifts with no rate yet, so not counted in `earned`. */
-  unpricedDrops: number;
+  /** Work days in the month up to today. */
+  daysWorked: number;
+  /** Of those, days with no rate, so not counted in `earned`. */
+  unpricedDays: number;
   earned: number;
   taxSetAside: number;
   afterTax: number;
-  perDrop: number | null;
   perHour: number | null;
 };
 
-/** Earnings for the shifts in one calendar month that have drops logged. */
-export function monthEarnings(month: string, shifts: WorkShift[], defaultRate: number | null, taxPct: number): MonthEarnings {
-  const lines = shifts.filter((s) => s.shift_date.startsWith(month) && s.drops != null).map((s) => shiftPay(s, defaultRate));
-  const earned = round2(lines.reduce((t, l) => t + (l.pay ?? 0), 0));
-  const drops = lines.reduce((t, l) => t + (l.drops ?? 0), 0);
-  const unpricedDrops = lines.filter((l) => l.pay == null).reduce((t, l) => t + (l.drops ?? 0), 0);
+/** Earnings for the work days in one calendar month that have happened (dated today or earlier). */
+export function monthEarnings(month: string, shifts: WorkShift[], today: string, taxPct: number): MonthEarnings {
+  const lines = shifts.filter((s) => s.shift_date.startsWith(month) && s.shift_date <= today).map(shiftPay);
   const priced = lines.filter((l) => l.pay != null);
+  const earned = round2(priced.reduce((t, l) => t + (l.pay ?? 0), 0));
   const pricedHours = priced.reduce((t, l) => t + (l.hours ?? 0), 0);
   const taxSetAside = round2((earned * taxPct) / 100);
   return {
     month,
-    shiftsWorked: lines.length,
-    drops,
-    unpricedDrops,
+    daysWorked: lines.length,
+    unpricedDays: lines.length - priced.length,
     earned,
     taxSetAside,
     afterTax: round2(earned - taxSetAside),
-    perDrop: drops - unpricedDrops > 0 ? round2(earned / (drops - unpricedDrops)) : null,
     perHour: pricedHours > 0 ? round2(earned / pricedHours) : null,
   };
 }

@@ -6,13 +6,15 @@ import type { DayView, FixedBlock } from '@/lib/schedule/day';
 import type { PlanItem, TodoItem } from '@/lib/supabase/types';
 import { fmtMin, type Ledger } from '@/lib/rewards/ledger';
 import type { Reward } from '@/lib/server/progress';
+import type { DayNumbers } from '@/lib/numerology';
+import { MathsCard } from '@/components/maths/maths-card';
 import { supabase } from '@/lib/supabase/client';
 import { apiGet } from '@/lib/api';
 import { fmtHM, minutesOfDay } from '@/lib/utils/dates';
 import { cn } from '@/lib/utils';
 import type { PanelProps } from '@/components/chat/chat-view';
 
-type TodayData = { nowMin: number; today: DayView; tomorrow: DayView; todos: TodoItem[]; ledger: Ledger; rewards: Reward[] };
+type TodayData = { nowMin: number; today: DayView; tomorrow: DayView; todos: TodoItem[]; ledger: Ledger; rewards: Reward[]; numbers?: DayNumbers };
 
 type Row =
   | { type: 'fixed'; start: number; end: number; block: FixedBlock }
@@ -22,7 +24,7 @@ const FIXED_LABEL: Record<FixedBlock['kind'], string> = {
   wake: 'wake',
   prayer: 'prayer',
   lecture: 'uni',
-  shift: 'DPD',
+  shift: 'work',
   jummah: 'prayer',
   other: '',
 };
@@ -68,7 +70,7 @@ export function TodayPanel({ refreshKey, ask }: PanelProps) {
   if (err) return <p className="p-5 text-sm text-muted-foreground">Couldn&apos;t load today. It will retry in a minute.</p>;
   if (!data) return <Loader2 className="m-5 h-4 w-4 animate-spin text-muted-foreground" />;
 
-  const { today, tomorrow, nowMin, todos, ledger, rewards } = data;
+  const { today, tomorrow, nowMin, todos, ledger, rewards, numbers } = data;
   const rows: Row[] = [
     ...today.fixed.map<Row>((b) => ({ type: 'fixed', start: b.startMin, end: b.endMin, block: b })),
     ...today.plan
@@ -81,7 +83,7 @@ export function TodayPanel({ refreshKey, ask }: PanelProps) {
   const dueIds = new Set(today.due.map((t) => t.id));
   const undated = todos.filter((t) => !t.due_at && !dueIds.has(t.id)).slice(0, 8);
   const later = todos.filter((t) => t.due_at && !dueIds.has(t.id)).slice(0, 6);
-  const tomorrowFirst = tomorrow.fixed.find((f) => f.kind === 'lecture' || f.kind === 'shift');
+  const tomorrowFirst = tomorrow.fixed.find((f) => f.kind === 'shift');
 
   return (
     <div className="flex flex-col gap-6 p-5">
@@ -95,6 +97,17 @@ export function TodayPanel({ refreshKey, ask }: PanelProps) {
         <div className="mt-1 h-1 overflow-hidden rounded bg-muted">
           <div className="h-full bg-emerald-500 transition-all" style={{ width: `${live.length ? (done / live.length) * 100 : 0}%` }} />
         </div>
+        {numbers && (
+          <button
+            type="button"
+            onClick={() => ask("What do today's numbers mean for me?")}
+            className="mt-2 text-left text-xs text-muted-foreground hover:text-foreground"
+            title="GG33 numerology"
+          >
+            Universal Day {numbers.universalDay}
+            {numbers.profile && ` · Personal Day ${numbers.profile.personalDay} · Personal Year ${numbers.profile.personalYear}`}
+          </button>
+        )}
       </section>
 
       <section>
@@ -131,6 +144,8 @@ export function TodayPanel({ refreshKey, ask }: PanelProps) {
           </button>
         )}
       </section>
+
+      <MathsCard />
 
       <section className="flex flex-col">
         <div className="mb-2 flex items-center justify-between">

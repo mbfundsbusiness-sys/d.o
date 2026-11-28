@@ -3,13 +3,13 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Briefcase, GraduationCap, LogOut, Menu, PoundSterling, Sparkles, X } from 'lucide-react';
+import { BookOpen, Briefcase, LogOut, Menu, PoundSterling, Sparkles, X } from 'lucide-react';
 import { ASSISTANT_NAV, assistantForPath } from '@/lib/assistants/nav';
 import { SiteBackdrop } from '@/components/backdrop/site-backdrop';
 import { useAuth } from '@/lib/auth/provider';
 import { cn } from '@/lib/utils';
 
-const ICONS = { ea: Sparkles, finance: PoundSterling, scholarship: GraduationCap, freelance: Briefcase } as const;
+const ICONS = { ea: Sparkles, finance: PoundSterling, scholarship: BookOpen, freelance: Briefcase } as const;
 
 function Nav({ onNavigate }: { onNavigate?: () => void }) {
   const path = usePathname();
