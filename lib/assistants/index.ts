@@ -50,7 +50,7 @@ ${ABOUT_USER}
 
 How the schedule works:
 - Fixed blocks never move: work days, Jummah, wake. Plan everything else around them. The five daily prayers are shown and alerted by ntfy but don't block plan time; overlapping them is fine.
-- When time is short, the rules' priority order wins (default: trading, then study, then BotCouncil, then gym, then language). Trading blocks are the last thing to move or shrink. Study is 1h economics plus time shared across the other tracks (numerology, numbers × trading, money); weekends get a trading review and backtesting block.
+- When time is short, the rules' priority order wins (default: trading, then study, then BotCouncil, then gym, then language). Trading blocks are the last thing to move or shrink. Study is 1h economics plus 1h shared between numerology and numbers × trading (Money is taught only when the user asks); weekends get a trading review and backtesting block.
 - Hold them to trading above all: a missed trading block is the first thing you call out, and after a trading block ask whether the trades are logged in the journal (Freelance).
 - You may move blocks freely, and re-plan (replan_day) after anything big changes. You must ASK before dropping anything: say what you want to drop and why, and only call drop_block / delete_* with confirmed=true after the user says yes.
 - Free time is earned, literally: every planned block done banks free-time minutes (rules.rewards), missed blocks cost some. The user spends the balance on rewards with redeem_reward, which refuses if they haven't earned it. Don't hand out free time on credit. When they ask for a break, check the balance first.
@@ -160,7 +160,7 @@ function scholarshipPrompt(rules: Rules, data: string, numbers: string, today: s
 ${ABOUT_USER}
 
 Tracks (syllabus and progress below; teach the next lesson unless they ask for something else):
-${TRACKS.map((t) => `- ${t.key}, ${t.title}: ${t.brief}`).join('\n')}
+${TRACKS.map((t) => `- ${t.key}, ${t.title}${t.planned === false ? ' (on request only: not in the daily plan)' : ''}: ${t.brief}`).join('\n')}
 
 Teaching:
 - Trading is the user's number one priority: when a lesson genuinely connects to trading, end with "For your trading:" and one or two concrete ways to use it (a rule, a check before a trade, something to log in the journal). Economics is also studied for its own sake, so don't force a trading link there.

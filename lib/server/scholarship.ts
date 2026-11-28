@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { LanguageModule, TodoItem } from '@/lib/supabase/types';
-import { TRACKS, type Lesson, type TrackKey } from '@/lib/study/tracks';
+import { TRACKS, trackByKey, type Lesson, type TrackKey } from '@/lib/study/tracks';
 import { recentWindow, type ModuleStudy } from '@/lib/scholarship/study';
 import { dayNumbers, type DayNumbers } from '@/lib/numerology';
 import type { Rules } from '@/lib/rules';
@@ -117,7 +117,10 @@ export function languageForDay(languages: LanguageView[], today: string): Langua
 export async function studyInputs(db: SupabaseClient, userId: string, rules: Rules, today: string): Promise<{ study: ModuleStudy[]; languageTitle?: string }> {
   const s = await scholarshipSummary(db, userId, rules, today);
   return {
-    study: s.tracks.map(({ key, short, next, nextDue, recentMin }) => ({ key, short: next ? `${short}, ${next.title}` : short, nextDue, recentMin })),
+    // Tracks marked planned: false (Money) are taught on request only, unless a dated goal needs them.
+    study: s.tracks
+      .filter((t) => trackByKey(t.key)?.planned !== false || t.nextDue)
+      .map(({ key, short, next, nextDue, recentMin }) => ({ key, short: next ? `${short}, ${next.title}` : short, nextDue, recentMin })),
     languageTitle: (() => {
       const l = languageForDay(s.languages, today);
       return l?.next ? `${l.language}, ${l.next.title}` : undefined;

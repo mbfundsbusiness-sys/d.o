@@ -15,6 +15,8 @@ export type Track = {
   short: string;
   /** Track-specific tutor brief added to the Study assistant's prompt. */
   brief: string;
+  /** false = taught on request only; the planner never gives it daily study time. */
+  planned?: boolean;
   syllabus: Lesson[];
 };
 
@@ -97,6 +99,7 @@ export const TRACKS: Track[] = [
     key: 'money',
     title: 'Money and self-employment',
     short: 'Money',
+    planned: false,
     brief:
       'Financial self-education for a young self-employed worker in the UK on a day rate (rules.finance.day_rate) with a changing rota. Teach clearly with worked UK examples using their real figures where the Finance data gives them. Tie every lesson to their trading: protecting trading capital, prop-firm fees and payouts as business income and costs, and keeping bills safe from trading losses. Education only: explain how things work and the trade-offs, never personal investment advice or product picks; point to HMRC/gov.uk or MoneyHelper for official detail, and say when rules or thresholds may have changed since you learned them.',
     syllabus: [
