@@ -101,6 +101,8 @@ export type Gap = { start: number; end: number };
 /**
  * Free time between wake (+30 min to get going) and wind-down, after fixed blocks
  * and live plan items, with `buffer_min` kept around each. `fromMin` cuts off the past.
+ * The five daily prayers don't take plan time (the user prays from the ntfy alert);
+ * Jummah still does.
  */
 export function freeGaps(day: DayView, rules: Rules, fromMin = 0): Gap[] {
   const dayStart = Math.max(minutesOfDay(day.wake) + 30, fromMin);
@@ -108,7 +110,7 @@ export function freeGaps(day: DayView, rules: Rules, fromMin = 0): Gap[] {
   if (dayEnd <= dayStart) return [];
   const pad = rules.buffer_min;
   const busy = [
-    ...day.fixed.filter((f) => f.kind !== 'wake').map((f) => ({ start: f.startMin - pad, end: f.endMin + pad })),
+    ...day.fixed.filter((f) => f.kind !== 'wake' && f.kind !== 'prayer').map((f) => ({ start: f.startMin - pad, end: f.endMin + pad })),
     ...day.plan
       .filter((p) => p.status !== 'dropped' && p.status !== 'skipped')
       .map((p) => ({ start: minutesOfDay(p.start_time) - pad, end: minutesOfDay(p.end_time) + pad })),
@@ -132,7 +134,7 @@ export function describeDay(day: DayView, nowMin?: number): string {
   const lines: string[] = [];
   lines.push(`Date ${day.date}${day.isRestDay ? ' (rest day)' : ''}. Wake ${day.wake}.`);
   if (nowMin !== undefined) lines.push(`Time now ${minutesToHM(nowMin)}.`);
-  lines.push('Fixed (cannot move):');
+  lines.push('Fixed (cannot move; prayers are ntfy alerts and plan blocks may overlap them):');
   for (const f of day.fixed) lines.push(`  ${f.start}-${f.end} ${f.title} [${f.kind}]`);
   lines.push(day.plan.length ? 'Plan ([x] done, [-] skipped, [~] dropped):' : 'Plan: nothing lined up yet.');
   for (const p of day.plan) {

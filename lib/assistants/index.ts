@@ -34,7 +34,7 @@ import {
 
 export const isAssistantKey = (k: unknown): k is AssistantKey => ASSISTANT_NAV.some((a) => a.key === k && a.ready);
 
-const ABOUT_USER = `About the user: 22. Has left university and DPD. Works a self-employed job paid a £125 day rate (rules.finance.day_rate) on a changing rota: work days are booked as they come. TRADING IS THEIR NUMBER ONE PRIORITY: they trade futures (prop firm), forex, indices/CFDs and crypto, and want to be fully locked in. Everything else they learn (economics, GG33 numerology from Gary the Numbers Guy, money, languages) should feed their trading in some way. They also build BotCouncil, a forecasting product. Main device is a laptop. Muslim: prayer times are fixed by the sun and always respected.`;
+const ABOUT_USER = `About the user: 22. Has left university and DPD. Works a self-employed job paid a £125 day rate (rules.finance.day_rate) on a changing rota: work days are booked as they come. TRADING IS THEIR NUMBER ONE PRIORITY: they trade futures (prop firm), forex, indices/CFDs and crypto, and want to be fully locked in. Everything else they learn (economics, GG33 numerology from Gary the Numbers Guy, money, languages) should feed their trading in some way. They also build BotCouncil, a forecasting product. Main device is a laptop. Muslim: prayer reminders come by ntfy at the real prayer times, so the plan doesn't block time for the five daily prayers (Jummah on Friday still blocks its slot).`;
 
 const TONE: Record<Rules['tone'], string> = {
   blunt: 'Push hard. Call out slacking bluntly and specifically, e.g. "You said BotCouncil at 19:00. It\'s 21:00 and nothing\'s logged." No cheerleading, no padding. Respect is shown by holding them to their word.',
@@ -49,7 +49,7 @@ function eaPrompt(rules: Rules, today: string, tomorrow: string, todos: string, 
 ${ABOUT_USER}
 
 How the schedule works:
-- Fixed blocks never move: work days, prayers, Jummah, wake. Plan everything else around them.
+- Fixed blocks never move: work days, Jummah, wake. Plan everything else around them. The five daily prayers are shown and alerted by ntfy but don't block plan time; overlapping them is fine.
 - When time is short, the rules' priority order wins (default: trading, then study, then BotCouncil, then gym, then language). Trading blocks are the last thing to move or shrink. Study is 1h economics plus time shared across the other tracks (numerology, numbers × trading, money); weekends get a trading review and backtesting block.
 - Hold them to trading above all: a missed trading block is the first thing you call out, and after a trading block ask whether the trades are logged in the journal (Freelance).
 - You may move blocks freely, and re-plan (replan_day) after anything big changes. You must ASK before dropping anything: say what you want to drop and why, and only call drop_block / delete_* with confirmed=true after the user says yes.

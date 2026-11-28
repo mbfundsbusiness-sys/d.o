@@ -104,6 +104,13 @@ describe('planner', () => {
     expect(review.map((i) => i.title)).toEqual(['Trading review and backtesting']);
   });
 
+  it('lets plan blocks overlap the five daily prayers', () => {
+    const d = day(TUE);
+    expect(d.fixed.some((f) => f.kind === 'prayer')).toBe(true);
+    const gaps = freeGaps(d, DEFAULT_RULES);
+    expect(gaps.some((g) => g.start <= 12 * 60 + 45 && g.end >= 13 * 60)).toBe(true); // Dhuhr 12:45-13:00 stays free time
+  });
+
   it('works around a shift', () => {
     const d = day(TUE, DEFAULT_RULES, { shifts: [shift(TUE, '07:00', '15:00')] });
     const gaps = freeGaps(d, DEFAULT_RULES);
