@@ -24,13 +24,26 @@ type Part = UIMessage['parts'][number];
  * messages are not changed.
  */
 const REMOVED_FEATURE = /free[- ]?time|\bbanked\b|\b(time|free|your) bank\b|\bbank( is| stays| balance|:)|\breward|\bredeem|\bstreak|\bledger\b|\bget_progress\b|\b(prior|new|adjusted) balance\b|-\d+h\b|-\d+h ?\d+m\b/i;
+/**
+ * Block counts from before 2027-01-01 ("Trading 1 of 277 blocks", "0/58 study")
+ * were inflated: each missed block was re-placed up to ~10 times a day and every
+ * copy counted. Lines quoting such a count are left out too, so the model goes by
+ * the current stats in its prompt. Money lines ("£41 of £41") are not counts.
+ */
+const BLOCK_COUNT = /(?<![£$€.\d])\b\d+\s*(?:of|\/)\s*\d+\b(?!\s*(?:%|h\b|m\b|min|a week|per|\/))/i;
+const COUNT_CONTEXT = /block|session|trading|study|gym|shift|botcouncil|economics|planned|complet|logged|skipped|\bdone\b/i;
+const WORD_COUNT = /\b(?:zero|none|\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) of (?:the |all |your )?(?:\w+ ){0,3}blocks\b/i;
+
+const isInflatedCount = (line: string) => (BLOCK_COUNT.test(line) && COUNT_CONTEXT.test(line)) || WORD_COUNT.test(line);
+const dropLine = (line: string) => REMOVED_FEATURE.test(line) || isInflatedCount(line);
+
 const REMOVED_TOOLS = new Set(['get_progress', 'add_reward', 'update_reward', 'redeem_reward']);
 
 /** Text with the lines about removed features taken out. */
 export function scrub(text: string): string {
   return text
     .split('\n')
-    .filter((line) => !REMOVED_FEATURE.test(line))
+    .filter((line) => !dropLine(line))
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -64,7 +77,7 @@ export function condense(parts: UIMessage['parts']): string {
     const name = toolName(p);
     if (name && REMOVED_TOOLS.has(name)) continue;
     const line = toolLine(p);
-    if (line && !REMOVED_FEATURE.test(line)) lines.push(line);
+    if (line && !dropLine(line)) lines.push(line);
   }
   return lines.join('\n');
 }
@@ -115,7 +128,7 @@ export function buildHistory(stored: StoredMessage[], assistant: AssistantKey, p
 export function withCurrentState(history: UIMessage[], state: string): UIMessage[] {
   const i = history.map((m) => m.role).lastIndexOf('user');
   if (i === -1) return history;
-  const note = `\n\n[Added by D.O., not typed by the user. Current state, which overrides anything said earlier in the conversation:\n${state}\nEarned free time, the free-time bank, rewards and streaks were removed from the app and no longer exist: never mention them. Don't ask again about anything these rules already settle, and don't mention this note.]`;
+  const note = `\n\n[Added by D.O., not typed by the user. Current state, which overrides anything said earlier in the conversation:\n${state}\nEarned free time, the free-time bank, rewards and streaks were removed from the app and no longer exist: never mention them. Block counts quoted in older messages (such as trading 1 of 277) were inflated by a bug: use only the history figures in your instructions. Don't ask again about anything these rules already settle, and don't mention this note.]`;
   const last = history[i];
   return [...history.slice(0, i), { ...last, parts: [...last.parts, { type: 'text', text: note }] }, ...history.slice(i + 1)];
 }
