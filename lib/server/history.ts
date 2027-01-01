@@ -17,6 +17,30 @@ export const FULL_DETAIL = 12;
 
 type Part = UIMessage['parts'][number];
 
+/**
+ * The earned free-time feature (balance, bank, rewards, streak) was removed on
+ * 2027-01-01. Old messages still talk about it, and the model kept repeating the
+ * old balance, so those lines are left out of what the model is sent. The stored
+ * messages are not changed.
+ */
+const REMOVED_FEATURE = /free[- ]?time|\bbanked\b|\b(time|free|your) bank\b|\bbank( is| stays| balance|:)|\breward|\bredeem|\bstreak|\bledger\b|\bget_progress\b|\b(prior|new|adjusted) balance\b|-\d+h\b|-\d+h ?\d+m\b/i;
+const REMOVED_TOOLS = new Set(['get_progress', 'add_reward', 'update_reward', 'redeem_reward']);
+
+/** Text with the lines about removed features taken out. */
+export function scrub(text: string): string {
+  return text
+    .split('\n')
+    .filter((line) => !REMOVED_FEATURE.test(line))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+const toolName = (p: Part) => {
+  const t = (p as { type: string }).type;
+  return t === 'dynamic-tool' ? (p as { toolName?: string }).toolName ?? '' : t.startsWith('tool-') ? t.slice(5) : null;
+};
+
 function toolLine(p: Part): string | null {
   const t = (p as { type: string }).type;
   if (!t.startsWith('tool-') && t !== 'dynamic-tool') return null;
@@ -33,11 +57,14 @@ export function condense(parts: UIMessage['parts']): string {
   const lines: string[] = [];
   for (const p of parts ?? []) {
     if (p.type === 'text') {
-      if (p.text.trim()) lines.push(p.text);
+      const t = scrub(p.text);
+      if (t) lines.push(t);
       continue;
     }
+    const name = toolName(p);
+    if (name && REMOVED_TOOLS.has(name)) continue;
     const line = toolLine(p);
-    if (line) lines.push(line);
+    if (line && !REMOVED_FEATURE.test(line)) lines.push(line);
   }
   return lines.join('\n');
 }
@@ -55,18 +82,23 @@ export function buildHistory(stored: StoredMessage[], assistant: AssistantKey, p
     if (m.role !== 'user' && m.role !== 'assistant') continue;
     if (m.assistant === assistant && fullFrom.has(m.id)) {
       // Drop tool calls that never got a result (an interrupted turn); the model API rejects them.
-      const parts = (m.parts ?? []).filter((p) => {
-        const t = (p as { type: string }).type;
-        if (!t.startsWith('tool-') && t !== 'dynamic-tool') return true;
-        const state = (p as { state?: string }).state;
-        return state === 'output-available' || state === 'output-error';
-      });
+      const parts = (m.parts ?? [])
+        .filter((p) => {
+          const name = toolName(p);
+          if (name === null) return true;
+          if (REMOVED_TOOLS.has(name)) return false;
+          const state = (p as { state?: string }).state;
+          return state === 'output-available' || state === 'output-error';
+        })
+        .map((p) => (p.type === 'text' ? { ...p, text: scrub(p.text) } : p))
+        .filter((p) => p.type !== 'text' || p.text.length > 0);
       if (parts.length) out.push({ id: m.id, role: m.role, parts });
       continue;
     }
     const text = condense(m.parts);
     if (!text) continue;
-    const label = m.assistant === assistant ? '' : `[${NAMES[m.assistant]} chat, ${m.created_at.slice(0, 16).replace('T', ' ')}] `;
+    const when = m.created_at.slice(0, 16).replace('T', ' ');
+    const label = m.assistant === assistant ? `[${when}] ` : `[${NAMES[m.assistant]} chat, ${when}] `;
     out.push({ id: m.id, role: m.role, parts: [{ type: 'text', text: label + text }] });
   }
   for (const m of pending) if (!storedIds.has(m.id)) out.push(m);

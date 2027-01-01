@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UIMessage } from 'ai';
-import { buildHistory, condense, FULL_DETAIL, type StoredMessage } from '@/lib/server/history';
+import { buildHistory, condense, FULL_DETAIL, scrub, type StoredMessage } from '@/lib/server/history';
 
 const msg = (i: number, over: Partial<StoredMessage> = {}): StoredMessage => ({
   id: `m${i}`,
@@ -26,7 +26,7 @@ describe('chat history', () => {
     const old = msg(1, { parts: [{ type: 'text', text: 'done' }, toolPart] });
     const recent = Array.from({ length: FULL_DETAIL }, (_, i) => msg(i + 2, i === FULL_DETAIL - 1 ? { parts: [toolPart] } : {}));
     const out = buildHistory([old, ...recent], 'ea', []);
-    expect(out[0].parts).toEqual([{ type: 'text', text: 'done\n[set_rule {"path":"targets.gym_min","value":"45"} → ok]' }]);
+    expect(out[0].parts).toEqual([{ type: 'text', text: '[2026-12-01 10:01] done\n[set_rule {"path":"targets.gym_min","value":"45"} → ok]' }]);
     expect(out[out.length - 1].parts[0]).toBe(toolPart);
   });
 
@@ -45,5 +45,23 @@ describe('chat history', () => {
   it('condenses errors as errors', () => {
     const err = { type: 'tool-set_rule', state: 'output-available', input: {}, output: { error: 'bad' } } as unknown as UIMessage['parts'][number];
     expect(condense([err])).toBe('[set_rule {} → error: bad]');
+  });
+});
+
+describe('removed features', () => {
+  it('leaves free-time lines out of what the model sees, keeping the rest', () => {
+    const text = 'Done 2 of 3 blocks.\nYou earned 0m free time today. Your bank is -40h 26m; your streak is 0 days.\nBank: -76h 21m. Streak: 0 days.\nTomorrow wake is 09:00.';
+    const out = buildHistory([msg(1, { parts: [{ type: 'text', text }] })], 'ea', []);
+    expect((out[0].parts[0] as { text: string }).text).toBe('Done 2 of 3 blocks.\nTomorrow wake is 09:00.');
+  });
+
+  it('drops the removed reward tools and a message that was only about free time', () => {
+    const reward = { type: 'tool-redeem_reward', state: 'output-available', input: {}, output: { ok: true } } as unknown as UIMessage['parts'][number];
+    const stored = [msg(1, { parts: [{ type: 'text', text: 'Free time: -154h 2m banked.' }, reward] }), msg(2)];
+    expect(buildHistory(stored, 'ea', []).map((m) => m.id)).toEqual(['m2']);
+  });
+
+  it('keeps ordinary mentions of banks and balances', () => {
+    expect(scrub('Move £50 from the bank account to the Oanda pot.')).toBe('Move £50 from the bank account to the Oanda pot.');
   });
 });
