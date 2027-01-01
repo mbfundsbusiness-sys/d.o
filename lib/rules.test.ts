@@ -40,3 +40,67 @@ describe('rules', () => {
     expect('error' in setRule(DEFAULT_RULES, 'profile.birth_date', '22/10/2004')).toBe(true);
   });
 });
+
+describe('setRule type handling', () => {
+  type Leaf = { path: string; value: unknown };
+  const leaves = (o: unknown, pre = ''): Leaf[] =>
+    o && typeof o === 'object' && !Array.isArray(o)
+      ? Object.entries(o).flatMap(([k, v]) => leaves(v, pre ? `${pre}.${k}` : k))
+      : [{ path: pre, value: o }];
+  const all = leaves(DEFAULT_RULES);
+  const numeric = all.filter((l) => typeof l.value === 'number');
+  const booleans = all.filter((l) => typeof l.value === 'boolean');
+
+  it('covers the numeric and boolean rules', () => {
+    expect(numeric.length).toBeGreaterThan(10);
+    expect(booleans.length).toBeGreaterThan(4);
+  });
+
+  it.each(numeric)('$path takes a native number and its string form', ({ path, value }) => {
+    for (const v of [value, String(value)]) {
+      const res = setRule(DEFAULT_RULES, path, v);
+      if (!('rules' in res)) throw new Error(res.error);
+      const got = path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown>)[k], res.rules);
+      expect(got).toBe(value);
+    }
+  });
+
+  it.each(booleans)('$path takes a native boolean and "true"/"false"', ({ path, value }) => {
+    for (const v of [value, String(value), String(!value)]) {
+      const res = setRule(DEFAULT_RULES, path, v);
+      if (!('rules' in res)) throw new Error(res.error);
+      const got = path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown>)[k], res.rules);
+      expect(got).toBe(v === true || v === 'true');
+    }
+  });
+
+  it('accepts 0 for the track targets and reads it back', () => {
+    for (const k of ['study_min', 'economics_min', 'botcouncil_min', 'language_min']) {
+      const res = setRule(DEFAULT_RULES, `targets.${k}`, '0');
+      expect('rules' in res && res.rules.targets[k as keyof typeof res.rules.targets]).toBe(0);
+    }
+    const rate = setRule(DEFAULT_RULES, 'finance.day_rate', 0);
+    expect('rules' in rate && rate.rules.finance.day_rate).toBe(0);
+  });
+
+  it('writing the current value again succeeds', () => {
+    const res = setRule(DEFAULT_RULES, 'targets.gym_min', DEFAULT_RULES.targets.gym_min);
+    expect('rules' in res).toBe(true);
+  });
+
+  it('still rejects the wrong type, naming path, expected and received type', () => {
+    const res = setRule(DEFAULT_RULES, 'wake.default', 900);
+    expect('error' in res && res.error).toMatch(/^wake\.default: expected string, received number/);
+    const bad = setRule(DEFAULT_RULES, 'targets.gym_min', 'forty');
+    expect('error' in bad && bad.error).toMatch(/^targets\.gym_min: expected number, received string/);
+    const arr = setRule(DEFAULT_RULES, 'targets.study_min', [0]);
+    expect('error' in arr && arr.error).toMatch(/expected number, received array/);
+  });
+
+  it('keeps unknown paths as "unknown rule"', () => {
+    for (const p of ['rewards.balance', 'free_time', 'targets.study']) {
+      const res = setRule(DEFAULT_RULES, p, 0);
+      expect('error' in res && res.error).toBe(`unknown rule "${p}"`);
+    }
+  });
+});

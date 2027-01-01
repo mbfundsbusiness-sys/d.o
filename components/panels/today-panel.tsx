@@ -1,11 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Flame, Loader2, RefreshCw } from 'lucide-react';
+import { Check, Loader2, Pencil, RefreshCw, Trash2, X } from 'lucide-react';
 import type { DayView, FixedBlock } from '@/lib/schedule/day';
 import type { PlanItem, TodoItem } from '@/lib/supabase/types';
-import { fmtMin, type Ledger } from '@/lib/rewards/ledger';
-import type { Reward } from '@/lib/server/progress';
 import type { DayNumbers } from '@/lib/numerology';
 import { MathsCard } from '@/components/maths/maths-card';
 import { supabase } from '@/lib/supabase/client';
@@ -14,7 +12,7 @@ import { fmtHM, minutesOfDay } from '@/lib/utils/dates';
 import { cn } from '@/lib/utils';
 import type { PanelProps } from '@/components/chat/chat-view';
 
-type TodayData = { nowMin: number; today: DayView; tomorrow: DayView; todos: TodoItem[]; ledger: Ledger; rewards: Reward[]; numbers?: DayNumbers };
+type TodayData = { nowMin: number; today: DayView; tomorrow: DayView; todos: TodoItem[]; numbers?: DayNumbers };
 
 type Row =
   | { type: 'fixed'; start: number; end: number; block: FixedBlock }
@@ -36,6 +34,11 @@ function dayTitle(iso: string) {
 export function TodayPanel({ refreshKey, ask }: PanelProps) {
   const [data, setData] = useState<TodayData | null>(null);
   const [err, setErr] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [confirming, setConfirming] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; date: string; start: string; end: string } | null>(null);
+  const [editErr, setEditErr] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -62,6 +65,43 @@ export function TodayPanel({ refreshKey, ask }: PanelProps) {
     load();
   };
 
+  const toggleSelected = (id: string) =>
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelected(new Set());
+    setConfirming(false);
+  };
+
+  /** Removing keeps the row as "dropped", so history stays and the planner won't put that kind back today. */
+  const removeSelected = async () => {
+    const ids = [...selected];
+    if (ids.length) await supabase.from('plan_items').update({ status: 'dropped' }).in('id', ids);
+    stopSelecting();
+    load();
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(editing.date) || !editing.start || !editing.end) return setEditErr('Fill in the date and both times.');
+    if (minutesOfDay(editing.end) <= minutesOfDay(editing.start)) return setEditErr('End must be after start.');
+    // A block the user has moved is theirs: re-plans leave it alone.
+    const { error } = await supabase
+      .from('plan_items')
+      .update({ plan_date: editing.date, start_time: editing.start, end_time: editing.end, status: 'planned', source: 'user' })
+      .eq('id', editing.id);
+    if (error) return setEditErr(error.message);
+    setEditing(null);
+    setEditErr(null);
+    load();
+  };
+
   const toggleTodo = async (t: TodoItem) => {
     await supabase.from('todo_items').update({ completed: !t.completed, completed_at: t.completed ? null : new Date().toISOString() }).eq('id', t.id);
     load();
@@ -70,7 +110,7 @@ export function TodayPanel({ refreshKey, ask }: PanelProps) {
   if (err) return <p className="p-5 text-sm text-muted-foreground">Couldn&apos;t load today. It will retry in a minute.</p>;
   if (!data) return <Loader2 className="m-5 h-4 w-4 animate-spin text-muted-foreground" />;
 
-  const { today, tomorrow, nowMin, todos, ledger, rewards, numbers } = data;
+  const { today, tomorrow, nowMin, todos, numbers } = data;
   const rows: Row[] = [
     ...today.fixed.map<Row>((b) => ({ type: 'fixed', start: b.startMin, end: b.endMin, block: b })),
     ...today.plan
@@ -79,6 +119,7 @@ export function TodayPanel({ refreshKey, ask }: PanelProps) {
   ].sort((a, b) => a.start - b.start);
 
   const live = today.plan.filter((p) => p.status !== 'dropped');
+  const selectRest = () => setSelected(new Set(live.filter((p) => p.status === 'planned' && minutesOfDay(p.end_time) > nowMin).map((p) => p.id)));
   const done = live.filter((p) => p.status === 'done').length;
   const dueIds = new Set(today.due.map((t) => t.id));
   const undated = todos.filter((t) => !t.due_at && !dueIds.has(t.id)).slice(0, 8);
@@ -110,50 +151,64 @@ export function TodayPanel({ refreshKey, ask }: PanelProps) {
         )}
       </section>
 
-      <section>
-        <div className="flex items-baseline justify-between">
-          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Free time earned</h3>
-          <span className="flex items-center gap-1 text-xs text-muted-foreground" title="Days in a row with most of the plan done">
-            <Flame className={cn('h-3 w-3', ledger.streak > 0 && 'text-orange-400')} />
-            {ledger.streak} day{ledger.streak === 1 ? '' : 's'}
-          </span>
-        </div>
-        <div className="mt-1 flex items-baseline gap-2">
-          <span className={cn('text-xl font-medium tabular-nums', ledger.balanceMin < 0 && 'text-red-400')}>{fmtMin(ledger.balanceMin)}</span>
-          <span className="text-xs text-muted-foreground">banked · +{fmtMin(ledger.todayEarnedMin)} today</span>
-        </div>
-        {rewards.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {rewards.slice(0, 6).map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                disabled={ledger.balanceMin < r.cost_min}
-                onClick={() => ask(`Redeem my reward: ${r.title}`)}
-                className="rounded-md border border-border px-2 py-1 text-xs hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
-                title={ledger.balanceMin < r.cost_min ? `Earn ${fmtMin(r.cost_min - ledger.balanceMin)} more first` : undefined}
-              >
-                {r.title} · {fmtMin(r.cost_min)}
-              </button>
-            ))}
-          </div>
-        )}
-        {rewards.length === 0 && (
-          <button type="button" onClick={() => ask('Set up my rewards for earned free time.')} className="mt-2 text-xs text-muted-foreground hover:text-foreground">
-            + Set up rewards
-          </button>
-        )}
-      </section>
-
       <MathsCard />
 
       <section className="flex flex-col">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Lined up</h3>
-          <button type="button" onClick={() => ask('Re-plan the rest of my day.')} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-            <RefreshCw className="h-3 w-3" /> Re-plan
-          </button>
+          <div className="flex items-center gap-3">
+            {selecting ? (
+              <>
+                <button type="button" onClick={selectRest} className="text-xs text-muted-foreground hover:text-foreground">
+                  Rest of today
+                </button>
+                <button type="button" onClick={stopSelecting} className="text-xs text-muted-foreground hover:text-foreground">
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" onClick={() => setSelecting(true)} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+                  <Trash2 className="h-3 w-3" /> Remove
+                </button>
+                <button type="button" onClick={() => ask('Re-plan the rest of my day.')} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+                  <RefreshCw className="h-3 w-3" /> Re-plan
+                </button>
+              </>
+            )}
+          </div>
         </div>
+        {selecting && (
+          <div className="mb-2 flex items-center justify-between rounded-md border border-border px-3 py-2 text-xs">
+            {confirming ? (
+              <>
+                <span>
+                  Remove {selected.size} block{selected.size === 1 ? '' : 's'}? The planner won&apos;t put that kind back today.
+                </span>
+                <span className="flex gap-3">
+                  <button type="button" onClick={removeSelected} className="font-medium text-red-400 hover:text-red-300">
+                    Yes, remove
+                  </button>
+                  <button type="button" onClick={() => setConfirming(false)} className="text-muted-foreground hover:text-foreground">
+                    No
+                  </button>
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="text-muted-foreground">Tick the blocks to remove.</span>
+                <button
+                  type="button"
+                  disabled={selected.size === 0}
+                  onClick={() => setConfirming(true)}
+                  className="font-medium text-red-400 hover:text-red-300 disabled:opacity-40"
+                >
+                  Remove {selected.size || ''}
+                </button>
+              </>
+            )}
+          </div>
+        )}
         {rows.map((r) => {
           const now = nowMin >= r.start && nowMin < r.end;
           const past = nowMin >= r.end;
@@ -169,13 +224,50 @@ export function TodayPanel({ refreshKey, ask }: PanelProps) {
           const p = r.item;
           const isDone = p.status === 'done';
           const overdue = p.status === 'planned' && past;
+          if (editing?.id === p.id) {
+            const field = 'rounded border border-border bg-transparent px-1.5 py-1 text-xs tabular-nums';
+            return (
+              <div key={p.id} className="-mx-2 flex flex-col gap-2 rounded-md bg-accent/40 px-2 py-2 text-sm">
+                <span className="truncate">{p.title}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input type="date" aria-label="Date" value={editing.date} onChange={(e) => setEditing({ ...editing, date: e.target.value })} className={field} />
+                  <input type="time" aria-label="Start" value={editing.start} onChange={(e) => setEditing({ ...editing, start: e.target.value })} className={field} />
+                  <span className="text-xs text-muted-foreground">to</span>
+                  <input type="time" aria-label="End" value={editing.end} onChange={(e) => setEditing({ ...editing, end: e.target.value })} className={field} />
+                  <button type="button" onClick={saveEdit} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-accent">
+                    Save
+                  </button>
+                  <button type="button" aria-label="Cancel" onClick={() => { setEditing(null); setEditErr(null); }} className="text-muted-foreground hover:text-foreground">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                {editErr && <span className="text-xs text-red-400">{editErr}</span>}
+              </div>
+            );
+          }
           return (
-            <div key={p.id} className={cn('flex items-center gap-3 rounded-md py-1.5 text-sm', now && 'bg-accent/60 -mx-2 px-2')}>
+            <div key={p.id} className={cn('group flex items-center gap-3 rounded-md py-1.5 text-sm', now && 'bg-accent/60 -mx-2 px-2')}>
+              {selecting && (
+                <input type="checkbox" aria-label={`Select ${p.title}`} checked={selected.has(p.id)} onChange={() => toggleSelected(p.id)} className="h-4 w-4 accent-red-500" />
+              )}
               <span className="w-11 shrink-0 tabular-nums">{fmtHM(p.start_time)}</span>
               <span className={cn('flex-1 truncate', isDone && 'text-muted-foreground line-through', overdue && 'text-amber-300', p.status === 'skipped' && 'text-muted-foreground')}>
                 {p.title}
                 <span className="ml-1.5 text-xs text-muted-foreground">until {fmtHM(p.end_time)}</span>
               </span>
+              {!selecting && (
+                <button
+                  type="button"
+                  aria-label="Edit time"
+                  onClick={() => {
+                    setEditErr(null);
+                    setEditing({ id: p.id, date: p.plan_date, start: fmtHM(p.start_time), end: fmtHM(p.end_time) });
+                  }}
+                  className="shrink-0 text-muted-foreground opacity-60 hover:text-foreground group-hover:opacity-100"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => togglePlan(p)}

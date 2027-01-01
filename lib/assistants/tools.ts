@@ -10,11 +10,10 @@ import { loadTrades } from '@/lib/server/journal';
 import { personalDay, universalDay } from '@/lib/numerology';
 import { loadDay, saveRules } from '@/lib/server/data';
 import { replanDay } from '@/lib/server/plan';
-import { describeLedger } from '@/lib/rewards/ledger';
 import { describePatterns } from '@/lib/schedule/learn';
 import { botCouncilStatus, describeBotCouncil } from '@/lib/server/botcouncil';
 import { listNotes } from '@/lib/server/notes';
-import { describeRewards, loadProgress } from '@/lib/server/progress';
+import { scoutReport } from '@/lib/server/crypto-scout';
 import { addDaysISO, londonNow, londonToUtcISO, minutesOfDay } from '@/lib/utils/dates';
 
 // Every tool is scoped to one user. Outputs are short strings or small objects
@@ -47,7 +46,7 @@ export function ruleTools(ctx: ToolCtx) {
   return {
     set_rule: tool({
       description:
-        'Change one routine rule (targets, rest days, wake logic, priorities, finance rates, pings, tone). Use when the user says their routine changed. Path is dotted, e.g. "targets.gym_min", "rest_days", "wake.default", "finance.day_rate", "profile.birth_date", "priorities".',
+        'Change one routine rule (targets, rest days, wake logic, priorities, finance rates, pings, tone). Use when the user says their routine changed. Path is dotted, e.g. "targets.gym_min", "rest_days", "wake.default", "finance.day_rate", "profile.birth_date", "priorities", "crypto_scout.daily". A target of 0 switches that category off in the plan.',
       inputSchema: z.object({
         path: z.string(),
         value: z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.number()), z.array(z.string())]),
@@ -548,55 +547,6 @@ export function languageTools({ db, userId }: ToolCtx) {
   };
 }
 
-/** Phase 4: earned free time, streaks and rewards. */
-export function rewardTools(ctx: ToolCtx) {
-  const { db, userId } = ctx;
-  return {
-    get_progress: tool({
-      description: 'Free-time balance, streak, what the schedule has learned about when things get done, and the reward list.',
-      inputSchema: z.object({}),
-      execute: async () => {
-        const p = await loadProgress(db, userId, ctx.rules);
-        return { ledger: describeLedger(p.ledger), patterns: describePatterns(p.patterns), rewards: describeRewards(p.rewards) };
-      },
-    }),
-    add_reward: tool({
-      description: 'Add a reward the user can buy with earned free time, e.g. "an hour of gaming" for 60 min. Use the user\'s own words for the title.',
-      inputSchema: z.object({ title: z.string().min(1), cost_min: z.number().int().min(5).max(1440) }),
-      execute: async ({ title, cost_min }) => {
-        const { data, error } = await db.from('rewards').insert({ user_id: userId, title, cost_min }).select('id').single();
-        return error ? fail(error.message) : { ok: true, id: data.id };
-      },
-    }),
-    update_reward: tool({
-      description: 'Change a reward\'s title or cost, or retire it (active=false).',
-      inputSchema: z.object({ id: z.string(), title: z.string().optional(), cost_min: z.number().int().min(5).max(1440).optional(), active: z.boolean().optional() }),
-      execute: async ({ id, ...patch }) => {
-        const { error, count } = await db.from('rewards').update(patch, { count: 'exact' }).eq('id', id).eq('user_id', userId);
-        return error ? fail(error.message) : count ? { ok: true } : fail('no such reward');
-      },
-    }),
-    redeem_reward: tool({
-      description:
-        'Spend earned free time on a reward (a listed one by id, or a one-off with a title and minutes). Refused when the balance is too low: free time has to be earned first.',
-      inputSchema: z.object({ reward_id: z.string().optional(), title: z.string().optional(), cost_min: z.number().int().min(1).max(1440).optional() }),
-      execute: async ({ reward_id, title, cost_min }) => {
-        let item = title && cost_min ? { id: null as string | null, title, cost_min } : null;
-        if (reward_id) {
-          const { data } = await db.from('rewards').select('id, title, cost_min').eq('id', reward_id).eq('user_id', userId).maybeSingle();
-          if (!data) return fail('no such reward');
-          item = data;
-        }
-        if (!item) return fail('give a reward_id, or a title and cost_min');
-        const { ledger } = await loadProgress(db, userId, ctx.rules);
-        if (ledger.balanceMin < item.cost_min) return fail(`not earned yet: ${ledger.balanceMin} min banked, ${item.title} costs ${item.cost_min}`);
-        const { error } = await db.from('reward_redemptions').insert({ user_id: userId, reward_id: item.id, title: item.title, cost_min: item.cost_min });
-        return error ? fail(error.message) : { ok: true, balance_after_min: ledger.balanceMin - item.cost_min };
-      },
-    }),
-  };
-}
-
 /** Phase 3: the user's trading notes (slides) and BotCouncil's status. */
 export function journalTools(ctx: ToolCtx) {
   const { db, userId } = ctx;
@@ -665,6 +615,12 @@ export function journalTools(ctx: ToolCtx) {
 export function freelanceTools({ db, userId }: ToolCtx) {
   const position = z.number().int().min(1).max(100000);
   return {
+    crypto_scout: tool({
+      description:
+        "Run the crypto market scout now: live market data (CoinGecko, Fear & Greed) written up as a short research note. Use when the user asks what the crypto market is doing. No news feed: it only knows the data.",
+      inputSchema: z.object({}),
+      execute: async () => ({ note: await scoutReport() }),
+    }),
     get_note: tool({
       description: 'Read one slide of the trading notes in full (by id, or by its #position).',
       inputSchema: z.object({ id: z.string().optional(), position: position.optional() }),

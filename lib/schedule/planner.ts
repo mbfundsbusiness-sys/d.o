@@ -16,6 +16,9 @@ export type PlanResult = { items: Proposed[]; unplaced: { title: string; minutes
 
 const MIN_CHUNK = 30;
 
+/** After this many missed blocks of one kind in a day, stop re-placing it (one re-plan per miss chain). */
+export const MAX_AUTO_MISSES = 2;
+
 /** Where an activity prefers to sit (London time), tried before any other gap. */
 const PREFERRED: Partial<Record<PlanKind, Gap>> = {
   trading: { start: 12 * 60, end: 17 * 60 }, // London open into New York
@@ -44,6 +47,11 @@ export function demandsFor({ day, rules, todos, gymSessionsThisWeek, fromMin = 0
   const already = (kind: PlanKind) =>
     live.filter((p) => p.kind === kind).reduce((t, p) => t + minutesOfDay(p.end_time) - minutesOfDay(p.start_time), 0);
   const plannedTodo = new Set(live.map((p) => p.todo_id).filter(Boolean));
+  // A kind is settled for the day (no more auto-placed time) once the user removed a block
+  // of it, or it was missed and already re-placed once and missed again.
+  const settled = (kind: PlanKind) =>
+    day.plan.some((p) => p.kind === kind && p.status === 'dropped') ||
+    day.plan.filter((p) => p.kind === kind && p.status === 'skipped').length >= MAX_AUTO_MISSES;
 
   const out: Demand[] = [];
   const rest = day.isRestDay;
@@ -67,7 +75,7 @@ export function demandsFor({ day, rules, todos, gymSessionsThisWeek, fromMin = 0
           ...(t.module_key ? { module_key: t.module_key } : {}),
         });
       }
-      if (!rest) {
+      if (!rest && !settled('study')) {
         const studied = already('study') + already('coursework') + already('exams') + out.filter((d) => d.priority === 'study').reduce((s, d) => s + d.minutes, 0);
         let left = rules.targets.study_min - studied;
         // Economics has its own share of the study time; the other tracks split the rest.
@@ -89,6 +97,7 @@ export function demandsFor({ day, rules, todos, gymSessionsThisWeek, fromMin = 0
       continue;
     }
     if (rest) continue;
+    if (settled(key)) continue;
     if (key === 'trading') {
       if (rules.trading_days.includes(day.dayOfWeek)) push(out, 'Trading', 'trading', rules.targets.trading_min - already('trading'), key);
       else push(out, 'Trading review and backtesting', 'trading', rules.targets.trading_review_min - already('trading'), key);

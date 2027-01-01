@@ -5,7 +5,6 @@ import { describeRules, type Rules } from '@/lib/rules';
 import { describeDay, type DayView } from '@/lib/schedule/day';
 import { loadDay, loadRules } from '@/lib/server/data';
 import { replanDay } from '@/lib/server/plan';
-import { describeLedger } from '@/lib/rewards/ledger';
 import { describePatterns } from '@/lib/schedule/learn';
 import { loadProgress } from '@/lib/server/progress';
 import { addDaysISO, fmtHM, londonNow } from '@/lib/utils/dates';
@@ -67,7 +66,7 @@ export async function morningBrief(db: SupabaseClient, userId: string): Promise<
 1. One or two lines recapping yesterday (what got done, what slipped).
 2. "Here's what's lined up today:" then a short time-ordered list of today's fixed blocks and plan, with prayer times included.
 3. If anything did not fit, say so and ask whether to drop it or push it to tomorrow (never drop it yourself).
-4. One closing line: the single most important thing today. Free time is earned after the planned work.
+4. One closing line: the single most important thing today.
 ${TONE_LINE[rules.tone]} Under 160 words. 24h times. No headings, no emoji.`,
     prompt: `Rules:\n${describeRules(rules)}\n\nYesterday:\n${describeDay(yesterday)}\n${tally(yesterday)}\n\nToday:\n${describeDay(today, now.minutesOfDay)}\n\nDid not fit today: ${plan.unplaced.map((u) => `${u.title} (${u.minutes} min)`).join(', ') || 'nothing'}`,
   });
@@ -92,8 +91,8 @@ export async function eveningReview(db: SupabaseClient, userId: string): Promise
     model: model('plan'),
     providerOptions: gatewayFallback('plan'),
     maxOutputTokens: 600,
-    system: `You are the user's EA writing the evening review. Cover: what got done today against the plan (be specific), what slipped and the honest reason if the data shows one, the free time earned today and the banked balance and streak (exact figures from the data), and the first fixed thing tomorrow plus wake time. If the history shows a pattern worth acting on (e.g. something keeps getting missed at a certain time, or shift days collapse), name it in one line and suggest a change, as a question. Ask them to tell you anything done that isn't marked. ${TONE_LINE[rules.tone]} Under 130 words. 24h times. No headings, no emoji.`,
-    prompt: `Today:\n${describeDay(today, now.minutesOfDay)}\n${tally(today)}\n\n${describeLedger(progress.ledger)}\n\nWhat the history shows:\n${describePatterns(progress.patterns)}\n\nTomorrow:\n${describeDay(tomorrow)}`,
+    system: `You are the user's EA writing the evening review. Cover: what got done today against the plan (be specific), what slipped and the honest reason if the data shows one, and the first fixed thing tomorrow plus wake time. If the history shows a pattern worth acting on (e.g. something keeps getting missed at a certain time, or shift days collapse), name it in one line and suggest a change, as a question. Ask them to tell you anything done that isn't marked. ${TONE_LINE[rules.tone]} Under 130 words. 24h times. No headings, no emoji.`,
+    prompt: `Today:\n${describeDay(today, now.minutesOfDay)}\n${tally(today)}\n\nWhat the history shows:\n${describePatterns(progress.patterns)}\n\nTomorrow:\n${describeDay(tomorrow)}`,
   });
   await write(db, userId, id, text.trim());
   return { text: text.trim(), created: true };

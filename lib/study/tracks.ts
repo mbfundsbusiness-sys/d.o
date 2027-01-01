@@ -17,12 +17,15 @@ export type Track = {
   brief: string;
   /** false = taught on request only; the planner never gives it daily study time. */
   planned?: boolean;
+  /** Paused: not shown, taught or planned (progress is kept). */
+  hidden?: boolean;
   syllabus: Lesson[];
 };
 
 export const TRACKS: Track[] = [
   {
     key: 'economics',
+    hidden: true,
     title: 'Economics',
     short: 'Economics',
     brief:
@@ -114,5 +117,8 @@ export const TRACKS: Track[] = [
     ],
   },
 ];
+
+/** Tracks in use (paused ones left out). */
+export const VISIBLE_TRACKS = (): Track[] => TRACKS.filter((t) => !t.hidden);
 
 export const trackByKey = (key: string): Track | undefined => TRACKS.find((t) => t.key === key);

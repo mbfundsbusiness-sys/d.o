@@ -5,6 +5,8 @@ import { loadDay, loadRules } from '@/lib/server/data';
 import { eveningReview, morningBrief, pingText } from '@/lib/server/brief';
 import { claimOnce, ntfyTopic, pingOnce, releaseClaim, sendPing } from '@/lib/server/notify';
 import { replanDay } from '@/lib/server/plan';
+import { dailyScout } from '@/lib/server/crypto-scout';
+import { MAX_AUTO_MISSES } from '@/lib/schedule/planner';
 import { fmtHM, londonNow, minutesOfDay, minutesToHM } from '@/lib/utils/dates';
 
 // Runs every 5 minutes (pg_cron -> /api/cron/tick). Sends the morning brief at
@@ -38,6 +40,12 @@ export async function tickUser(db: SupabaseClient, userId: string, topic: string
   const day = await loadDay(db, userId, now.dateISO, rules);
   const wakeMin = minutesOfDay(day.wake);
 
+  // With the morning brief off, the day is still planned once at wake (no AI call).
+  if (!rules.pings.morning_brief && nowMin >= wakeMin && nowMin < wakeMin + 180 && (await claimOnce(db, `dayplan:${userId}:${now.dateISO}`))) {
+    await replanDay(db, userId, now.dateISO, rules);
+    sent.push('dayplan');
+  }
+
   if (rules.pings.morning_brief && nowMin >= wakeMin && nowMin < wakeMin + 180) {
     const key = `brief:${userId}:${now.dateISO}`;
     if (await claimOnce(db, key)) {
@@ -45,6 +53,21 @@ export async function tickUser(db: SupabaseClient, userId: string, topic: string
         const { text } = await morningBrief(db, userId);
         await sendPing(topic, { title: 'Morning brief', message: pingText(text), tags: ['sunrise'], priority: 4 });
         sent.push('brief');
+      } catch (e) {
+        await releaseClaim(db, key);
+        throw e;
+      }
+    }
+  }
+
+  const scoutMin = minutesOfDay(rules.crypto_scout.time);
+  if (rules.crypto_scout.daily && nowMin >= scoutMin && nowMin < scoutMin + 180) {
+    const key = `scout:${userId}:${now.dateISO}`;
+    if (await claimOnce(db, key)) {
+      try {
+        const text = await dailyScout(db, userId, now.dateISO);
+        if (text) await sendPing(topic, { title: 'Crypto scout', message: pingText(text), tags: ['mag'], priority: 3 });
+        sent.push('scout');
       } catch (e) {
         await releaseClaim(db, key);
         throw e;
@@ -83,7 +106,11 @@ export async function tickUser(db: SupabaseClient, userId: string, topic: string
     if (late < rules.pings.slacking_grace_min || late >= rules.pings.slacking_grace_min + 180) continue;
     let moved = '';
     if (rules.autopilot.auto_replan && (await claimOnce(db, `plan:${p.id}:auto`))) {
+      // A missed block is re-placed once. If the re-placed one is missed too, it is
+      // marked skipped and left: no more copies, pings or re-plans for that kind today.
+      const missedBefore = day.plan.filter((q) => q.kind === p.kind && q.status === 'skipped').length;
       await db.from('plan_items').update({ status: 'skipped', note: 'missed' }).eq('id', p.id).eq('status', 'planned');
+      if (missedBefore + 1 >= MAX_AUTO_MISSES) continue;
       const r = await replanDay(db, userId, now.dateISO, rules);
       const next = r.items.find((i) => i.title === p.title);
       const unfit = r.unplaced.find((u) => u.title === p.title);

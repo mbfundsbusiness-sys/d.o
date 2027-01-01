@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_RULES } from '@/lib/rules';
 import { describePatterns, learnPatterns, type HistoryRow } from '@/lib/schedule/learn';
 import { placeDemands } from '@/lib/schedule/planner';
-import { computeLedger } from '@/lib/rewards/ledger';
 
 const row = (plan_date: string, start: string, end: string, kind: HistoryRow['kind'], status: HistoryRow['status']): HistoryRow => ({
   plan_date, start_time: start, end_time: end, kind, status,
@@ -54,43 +53,5 @@ describe('learning from completions', () => {
     expect(placeDemands(demand, gaps, 10, learned).items[0].start).toBe('18:00');
     // With only an avoid window, it goes in the earliest time clear of it.
     expect(placeDemands(demand, gaps, 10, { prefer: {}, avoid: learned.avoid }).items[0].start).toBe('09:00');
-  });
-});
-
-describe('earned free time', () => {
-  const rules = DEFAULT_RULES; // 20 min per hour done, 10 lost per hour missed, streak at 80%
-  it('earns for done work, loses for missed work, and subtracts what was spent', () => {
-    const rows = [
-      row('2026-10-28', '10:00', '13:00', 'study', 'done'), // 3h -> 60
-      row('2026-10-28', '14:00', '16:00', 'trading', 'skipped'), // 2h missed -> -20
-      row('2026-10-29', '10:00', '11:30', 'botcouncil', 'done'), // 1.5h -> 30
-      row('2026-10-29', '12:00', '13:00', 'gym', 'dropped'), // ignored
-    ];
-    const l = computeLedger(rows, [{ cost_min: 30 }], rules, TODAY, 600);
-    expect(l.earnedMin).toBe(90);
-    expect(l.penaltyMin).toBe(20);
-    expect(l.spentMin).toBe(30);
-    expect(l.balanceMin).toBe(40);
-  });
-
-  it('counts the streak back from yesterday, skipping days with no plan, and adds today once it qualifies', () => {
-    const rows = [
-      row('2026-10-25', '10:00', '11:00', 'study', 'skipped'), // breaks
-      row('2026-10-26', '10:00', '11:00', 'study', 'done'),
-      // 27th: nothing planned
-      row('2026-10-28', '10:00', '11:00', 'study', 'done'),
-      row('2026-10-29', '10:00', '11:00', 'study', 'done'),
-      row(TODAY, '08:00', '09:00', 'study', 'done'),
-      row(TODAY, '18:00', '19:00', 'gym', 'planned'),
-    ];
-    const l = computeLedger(rows, [], rules, TODAY, 600);
-    expect(l.streak).toBe(3);
-    expect(l.todayPct).toBe(50);
-    expect(computeLedger(rows.slice(0, 5), [], rules, TODAY, 600).streak).toBe(4);
-  });
-
-  it("future blocks today don't cost anything yet", () => {
-    const l = computeLedger([row(TODAY, '18:00', '19:00', 'gym', 'planned')], [], rules, TODAY, 600);
-    expect(l.penaltyMin).toBe(0);
   });
 });
