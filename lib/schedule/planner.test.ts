@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RULES, type Rules } from '@/lib/rules';
-import { assembleDay, freeGaps, wakeFor } from '@/lib/schedule/day';
+import { assembleDay, describeDay, freeGaps, wakeFor } from '@/lib/schedule/day';
 import { planDay } from '@/lib/schedule/planner';
 import type { PlanItem, ScheduleBlock, TodoItem, WorkShift } from '@/lib/supabase/types';
 
@@ -170,5 +170,30 @@ describe('planner', () => {
       ],
     });
     expect(planDay({ day: twice, rules: FULL, todos: [], gymSessionsThisWeek: 0, fromMin: 17 * 60 }).items.some((i) => i.kind === 'trading')).toBe(false);
+  });
+});
+
+describe('describeDay', () => {
+  const item = (over: Partial<PlanItem>): PlanItem => ({
+    id: 'x', user_id: 'u', plan_date: TUE, start_time: '10:00', end_time: '11:00', title: 'Study', kind: 'study',
+    status: 'planned', source: 'ea', todo_id: null, module_key: null, note: null, done_at: null, created_at: '', updated_at: '', ...over,
+  });
+  it('lists removed blocks under their own heading, not as planned', () => {
+    const d = day(TUE, FULL, {
+      plan: [
+        item({ kind: 'trading', title: 'Trading', status: 'dropped', start_time: '09:30', end_time: '12:30' }),
+        item({ kind: 'gym', title: 'Gym', status: 'planned', start_time: '14:10', end_time: '15:40' }),
+      ],
+    });
+    const text = describeDay(d);
+    const [planPart, removedPart] = text.split('Removed from the plan');
+    expect(planPart).toContain('[ ] 14:10-15:40 Gym');
+    expect(planPart).not.toContain('Trading');
+    expect(removedPart).toContain('09:30-12:30 Trading (trading)');
+  });
+
+  it('says nothing is lined up when every block was removed', () => {
+    const d = day(TUE, FULL, { plan: [item({ kind: 'trading', title: 'Trading', status: 'dropped', start_time: '09:30', end_time: '12:30' })] });
+    expect(describeDay(d)).toContain('Plan: nothing lined up.');
   });
 });

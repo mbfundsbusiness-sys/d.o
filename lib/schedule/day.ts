@@ -136,9 +136,17 @@ export function describeDay(day: DayView, nowMin?: number): string {
   if (nowMin !== undefined) lines.push(`Time now ${minutesToHM(nowMin)}.`);
   lines.push('Fixed (cannot move; prayers are ntfy alerts and plan blocks may overlap them):');
   for (const f of day.fixed) lines.push(`  ${f.start}-${f.end} ${f.title} [${f.kind}]`);
-  lines.push(day.plan.length ? 'Plan ([x] done, [-] skipped, [~] dropped):' : 'Plan: nothing lined up yet.');
-  for (const p of day.plan) {
+  // Removed blocks get their own heading: listed among the plan with only a "[~]"
+  // mark, the model read them as still planned.
+  const live = day.plan.filter((p) => p.status !== 'dropped');
+  const removed = day.plan.filter((p) => p.status === 'dropped');
+  lines.push(live.length ? 'Plan ([x] done, [-] skipped, [ ] still to do):' : 'Plan: nothing lined up.');
+  for (const p of live) {
     lines.push(`  [${STATUS_MARK[p.status]}] ${fmtHM(p.start_time)}-${fmtHM(p.end_time)} ${p.title} (${p.kind}) id=${p.id}`);
+  }
+  if (removed.length) {
+    lines.push('Removed from the plan (not happening; don\'t offer to remove them or put them back unasked):');
+    for (const p of removed) lines.push(`  ${fmtHM(p.start_time)}-${fmtHM(p.end_time)} ${p.title} (${p.kind})`);
   }
   if (day.due.length) {
     lines.push('To-dos due today or overdue:');
