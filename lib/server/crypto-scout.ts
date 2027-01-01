@@ -77,7 +77,8 @@ export async function scoutReport(): Promise<string> {
   const { text } = await generateText({
     model: model('fast'),
     providerOptions: gatewayFallback('fast'),
-    maxOutputTokens: 700,
+    // The model reasons before it writes, and reasoning counts against this cap: 700 cut notes off mid-sentence.
+    maxOutputTokens: 4000,
     system: SYSTEM,
     prompt: `Market data (${new Date().toISOString().slice(0, 16)} UTC):\n${snap}`,
   });
