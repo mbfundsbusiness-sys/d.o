@@ -61,7 +61,7 @@ export async function morningBrief(db: SupabaseClient, userId: string): Promise<
   const { text } = await generateText({
     model: model('plan'),
     providerOptions: gatewayFallback('plan'),
-    maxOutputTokens: 700,
+    maxOutputTokens: 3000,
     system: `You are the user's EA writing their morning brief. Format exactly:
 1. One or two lines recapping yesterday (what got done, what slipped).
 2. "Here's what's lined up today:" then a short time-ordered list of today's fixed blocks and plan, with prayer times included.
@@ -90,7 +90,7 @@ export async function eveningReview(db: SupabaseClient, userId: string): Promise
   const { text } = await generateText({
     model: model('plan'),
     providerOptions: gatewayFallback('plan'),
-    maxOutputTokens: 600,
+    maxOutputTokens: 3000,
     system: `You are the user's EA writing the evening review. Cover: what got done today against the plan (be specific), what slipped and the honest reason if the data shows one, and the first fixed thing tomorrow plus wake time. If the history shows a pattern worth acting on (e.g. something keeps getting missed at a certain time, or shift days collapse), name it in one line and suggest a change, as a question. Ask them to tell you anything done that isn't marked. ${TONE_LINE[rules.tone]} Under 130 words. 24h times. No headings, no emoji.`,
     prompt: `Today:\n${describeDay(today, now.minutesOfDay)}\n${tally(today)}\n\nWhat the history shows:\n${describePatterns(progress.patterns)}\n\nTomorrow:\n${describeDay(tomorrow)}`,
   });
