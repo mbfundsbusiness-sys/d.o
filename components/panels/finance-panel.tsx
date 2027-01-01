@@ -47,46 +47,7 @@ export function FinancePanel({ refreshKey, draft }: PanelProps) {
 
   return (
     <div className="flex flex-col gap-6 p-5">
-      <section>
-        <h2 className="mb-2 font-medium">This month</h2>
-        <div className="grid grid-cols-2 gap-2">
-          <Stat label="Earned" value={gbp(m.earned)} sub={`${m.daysWorked} work day${m.daysWorked === 1 ? '' : 's'} so far`} />
-          <Stat label={`Tax set-aside (${rules.finance.tax_set_aside_pct}%)`} value={gbp(m.taxSetAside)} sub={`${gbp(m.afterTax)} after tax`} />
-        </div>
-        {rate == null ? (
-          <button type="button" onClick={() => draft('My day rate is £')} className="mt-2 text-left text-xs text-amber-300 underline">
-            Day rate not set. Set it
-          </button>
-        ) : (
-          <p className="mt-2 text-xs text-muted-foreground">
-            {gbp(rate)} a day · last month {gbp(f.lastMonth.earned)}
-          </p>
-        )}
-      </section>
-
-      <section>
-        <div className="mb-2 flex items-center justify-between">
-          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Work days</h3>
-          <button type="button" onClick={() => draft('Work day ')} className="text-xs text-muted-foreground hover:text-foreground">
-            + Add
-          </button>
-        </div>
-        {f.upcomingShifts.length > 0 && (
-          <p className="mb-2 text-xs text-muted-foreground">
-            Next: {f.upcomingShifts.slice(0, 4).map((s) => `${short(s.date)} ${s.start}`).join(', ')}
-          </p>
-        )}
-        {f.recentShifts.length === 0 && <p className="text-sm text-muted-foreground">None yet. Tell me when you&apos;re booked in.</p>}
-        {f.recentShifts.map((s) => (
-          <div key={s.id} className="flex items-center justify-between py-1 text-sm">
-            <span>{short(s.date)}</span>
-            <span className="tabular-nums text-muted-foreground">
-              {s.pay != null ? gbp(s.pay) : s.drops != null ? `${s.drops} drops (DPD)` : 'no rate'}
-            </span>
-          </div>
-        ))}
-      </section>
-
+      {/* Earnings, work days, tax set-aside and the payday plan are paused while there is no paid work. */}
       <section>
         <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Pots</h3>
         {f.pots.filter((p) => p.status === 'active').map((p) => (
@@ -125,27 +86,6 @@ export function FinancePanel({ refreshKey, draft }: PanelProps) {
         ))}
       </section>
 
-      {f.payday && (
-        <section className="text-sm">
-          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Payday {short(f.payday.date)} (in {f.payday.inDays} days)
-          </h3>
-          <div className="flex justify-between py-0.5 text-muted-foreground">
-            <span>Bills</span>
-            <span>{gbp(f.payday.plan.billsTotal)}</span>
-          </div>
-          {f.payday.plan.pots.filter((p) => p.add > 0).map((p) => (
-            <div key={p.id} className="flex justify-between py-0.5">
-              <span>{p.title}</span>
-              <span className="tabular-nums">+{gbp(p.add)}</span>
-            </div>
-          ))}
-          <div className="flex justify-between py-0.5 text-muted-foreground">
-            <span>Left over</span>
-            <span>{gbp(f.payday.plan.unallocated)}</span>
-          </div>
-        </section>
-      )}
     </div>
   );
 }

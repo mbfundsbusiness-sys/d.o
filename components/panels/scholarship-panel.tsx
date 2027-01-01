@@ -134,39 +134,6 @@ export function ScholarshipPanel({ refreshKey, ask, draft }: PanelProps) {
         })}
       </section>
 
-      <section>
-        <div className="mb-2 flex items-baseline justify-between">
-          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Languages</h3>
-          <span className="text-xs text-muted-foreground">{hours(data.languageRecentMin)} this week</span>
-        </div>
-        {data.languages.length === 0 && <p className="text-sm text-muted-foreground">No modules yet.</p>}
-        {data.languages.map((lang) => (
-          <div key={lang.language} className="py-2">
-            <div className="flex items-baseline justify-between text-sm">
-              <span>{lang.language}</span>
-              <span className="text-xs text-muted-foreground">
-                {lang.completed}/{lang.total} done
-              </span>
-            </div>
-            <div className="mt-1 h-1 overflow-hidden rounded bg-muted">
-              <div className="h-full bg-emerald-500" style={{ width: `${lang.total ? (lang.completed / lang.total) * 100 : 0}%` }} />
-            </div>
-            <button
-              type="button"
-              onClick={() => ask(lang.next ? `Teach me ${lang.language} module ${lang.next.module_number}: ${lang.next.title}` : `Write my next ${lang.language} module.`)}
-              className="mt-2 w-full rounded-md border border-border px-3 py-2 text-left text-sm hover:bg-accent"
-            >
-              {lang.next ? (
-                <>
-                  Next: <span className="text-muted-foreground">#{lang.next.module_number} {lang.next.title}</span>
-                </>
-              ) : (
-                'All done. Write the next module'
-              )}
-            </button>
-          </div>
-        ))}
-      </section>
     </div>
   );
 }

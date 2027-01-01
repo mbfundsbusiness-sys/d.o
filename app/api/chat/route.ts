@@ -4,12 +4,11 @@ import { buildAssistant, isAssistantKey } from '@/lib/assistants';
 import { gatewayFallback, model } from '@/lib/ai/models';
 import { requireUser, unauthorized } from '@/lib/server/auth';
 import type { AssistantKey } from '@/lib/supabase/types';
+import { buildHistory, loadAllMessages } from '@/lib/server/history';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-/** How much of the thread the model sees each turn. */
-const CONTEXT_MESSAGES = 30;
 
 export async function GET(req: Request) {
   const auth = await requireUser(req);
@@ -52,14 +51,15 @@ export async function POST(req: Request) {
     return Response.json({ error: 'assistant and messages required' }, { status: 400 });
   }
 
-  const { system, tools } = await buildAssistant(assistant, auth.db, auth.userId);
-  const recent = messages.slice(-CONTEXT_MESSAGES);
+  // Full context: the whole stored history from every assistant (see lib/server/history.ts).
+  const [{ system, tools }, stored] = await Promise.all([buildAssistant(assistant, auth.db, auth.userId), loadAllMessages(auth.db, auth.userId)]);
+  const history = buildHistory(stored, assistant, messages);
 
   const result = streamText({
     model: model('fast'),
     providerOptions: gatewayFallback('fast'),
     system,
-    messages: convertToModelMessages(recent),
+    messages: convertToModelMessages(history),
     tools,
     stopWhen: stepCountIs(8),
   });

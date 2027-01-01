@@ -3,30 +3,26 @@ import type { ToolSet } from 'ai';
 import type { AssistantKey } from '@/lib/supabase/types';
 import { describeRules, type Rules } from '@/lib/rules';
 import { describeDay } from '@/lib/schedule/day';
-import { loadDay, loadRules, openTodos, upcomingShifts } from '@/lib/server/data';
+import { loadDay, loadRules, openTodos } from '@/lib/server/data';
 import { describeFinance, financeSummary } from '@/lib/server/finance';
 import { describeScholarship, scholarshipSummary } from '@/lib/server/scholarship';
-import { TRACKS } from '@/lib/study/tracks';
+import { VISIBLE_TRACKS } from '@/lib/study/tracks';
 import { describeNumbers, dayNumbers } from '@/lib/numerology';
 import { describeReport, journalReport } from '@/lib/trading/journal';
 import { loadTrades } from '@/lib/server/journal';
 import { addDaysISO, londonNow } from '@/lib/utils/dates';
 import { ASSISTANT_NAV } from '@/lib/assistants/nav';
-import { describeLedger } from '@/lib/rewards/ledger';
 import { describePatterns } from '@/lib/schedule/learn';
 import { botCouncilStatus, describeBotCouncil } from '@/lib/server/botcouncil';
 import { describeNotes, listNotes } from '@/lib/server/notes';
-import { describeRewards, loadProgress, type Progress } from '@/lib/server/progress';
+import { loadProgress, type Progress } from '@/lib/server/progress';
 import {
   freelanceTools,
   journalTools,
-  languageTools,
   moneyTools,
   nowLine,
-  rewardTools,
   ruleTools,
   scheduleTools,
-  shiftTools,
   studyTools,
   todoTools,
   type ToolCtx,
@@ -34,7 +30,7 @@ import {
 
 export const isAssistantKey = (k: unknown): k is AssistantKey => ASSISTANT_NAV.some((a) => a.key === k && a.ready);
 
-const ABOUT_USER = `About the user: 22. Has left university and DPD. Works a self-employed job paid a £125 day rate (rules.finance.day_rate) on a changing rota: work days are booked as they come. TRADING IS THEIR NUMBER ONE PRIORITY: they trade futures (prop firm), forex, indices/CFDs and crypto, and want to be fully locked in. Everything else they learn (economics, GG33 numerology from Gary the Numbers Guy, money, languages) should feed their trading in some way. They also build BotCouncil, a forecasting product. Main device is a laptop. Muslim: prayer reminders come by ntfy at the real prayer times, so the plan doesn't block time for the five daily prayers (Jummah on Friday still blocks its slot).`;
+const ABOUT_USER = `About the user: 22. Has left university and DPD. No paid work days at the moment. TRADING IS THEIR NUMBER ONE PRIORITY: they trade futures (prop firm), forex, indices/CFDs and crypto, and want to be fully locked in. Their focus is trading and learning the crypto market; a daily crypto market scout report lands in the Freelance chat. GG33 numerology (Gary the Numbers Guy) and money are side interests. They also build BotCouncil, a forecasting product (about 8 hours a week, counted as Freelance time). Economics and languages are paused. Main device is a laptop. Muslim: prayer reminders come by ntfy at the real prayer times, so the plan doesn't block time for the five daily prayers (Jummah on Friday still blocks its slot).`;
 
 const TONE: Record<Rules['tone'], string> = {
   blunt: 'Push hard. Call out slacking bluntly and specifically, e.g. "You said BotCouncil at 19:00. It\'s 21:00 and nothing\'s logged." No cheerleading, no padding. Respect is shown by holding them to their word.',
@@ -44,17 +40,16 @@ const TONE: Record<Rules['tone'], string> = {
 
 const STYLE = `Write short. Plain sentences, a few bullets at most. Use the tools to actually make changes; never claim a change you did not make with a tool. If a tool returns an error, say what went wrong. Times are 24h, London.`;
 
-function eaPrompt(rules: Rules, today: string, tomorrow: string, todos: string, shifts: string, progress: Progress, numbers: string) {
+function eaPrompt(rules: Rules, today: string, tomorrow: string, todos: string, progress: Progress, numbers: string) {
   return `You are the user's EA (executive assistant) in D.O. You run their day: the schedule, the to-dos and the accountability.
 ${ABOUT_USER}
 
 How the schedule works:
-- Fixed blocks never move: work days, Jummah, wake. Plan everything else around them. The five daily prayers are shown and alerted by ntfy but don't block plan time; overlapping them is fine.
-- When time is short, the rules' priority order wins (default: trading, then study, then BotCouncil, then gym, then language). Trading blocks are the last thing to move or shrink. Study is 1h economics plus 1h shared between numerology and numbers × trading (Money is taught only when the user asks); weekends get a trading review and backtesting block.
+- Fixed blocks never move: Jummah, wake (and work days, if any are booked). Plan everything else around them. The five daily prayers are shown and alerted by ntfy but don't block plan time; overlapping them is fine.
+- When time is short, the rules' priority order wins (default: trading, then gym, then BotCouncil, all Monday to Friday; weekends are free). Trading blocks are the last thing to move or shrink. Nothing else is placed by itself: categories with a 0 target stay out of the plan.
 - Hold them to trading above all: a missed trading block is the first thing you call out, and after a trading block ask whether the trades are logged in the journal (Freelance).
-- You may move blocks freely, and re-plan (replan_day) after anything big changes. You must ASK before dropping anything: say what you want to drop and why, and only call drop_block / delete_* with confirmed=true after the user says yes.
-- Free time is earned, literally: every planned block done banks free-time minutes (rules.rewards), missed blocks cost some. The user spends the balance on rewards with redeem_reward, which refuses if they haven't earned it. Don't hand out free time on credit. When they ask for a break, check the balance first.
-- The schedule optimises itself: when a block is missed it re-plans the rest of the day automatically, and it learns from history which hours each activity really gets done in (shown under "What the history shows"). Use what it has learned when suggesting changes, e.g. if work days keep collapsing, propose lighter work-day targets with set_rule, but ask first: never cut or drop anything without a yes.
+- You may move blocks freely, and re-plan (replan_day) after anything big changes. The user can also remove, move and retime blocks themselves on the Today screen; a kind they removed isn't put back that day. You must ASK before dropping anything: say what you want to drop and why, and only call drop_block / delete_* with confirmed=true after the user says yes.
+- The schedule optimises itself: when a block is missed it re-plans it once later in the day (a second miss is left as missed), and it learns from history which hours each activity really gets done in (shown under "What the history shows"). Use what it has learned when suggesting changes, e.g. if work days keep collapsing, propose lighter work-day targets with set_rule, but ask first: never cut or drop anything without a yes.
 - When the user reports doing something, mark the matching block done. When they say something didn't happen, mark it skipped and re-plan if that helps.
 - Prayer and gym have no assistant of their own; recap prayer times from the fixed blocks when useful.
 - The user follows GG33 numerology. Today's numbers are below; mention them only when relevant or asked, as what numerology says, never as a reason to skip or move work.
@@ -76,15 +71,8 @@ ${tomorrow}
 Open to-dos:
 ${todos || '  none'}
 
-Work days, next 7 days:
-${shifts || '  none on the rota'}
-
 Today's numbers (GG33 numerology):
 ${numbers}
-
-Earned free time:
-${describeLedger(progress.ledger)}
-Rewards: ${describeRewards(progress.rewards)}
 
 What the history shows:
 ${describePatterns(progress.patterns)}`;
@@ -107,6 +95,9 @@ Trade journal:
 Numerology and trading:
 - The user is studying GG33 numerology and wants to know whether it helps their trading. Today's Universal and Personal Day are below. If they ask what the day's numbers say, tell them, labelled as numerology, never as a signal, and never above their risk rules or their notes.
 - The journal is the test: quote journal_report's results by day number, and say plainly when a sample is too small to mean anything (it flags these). Never suggest changing risk or trading more or less on a day because of its number unless the journal shows a real pattern over a large sample, and even then present it as their decision.
+
+Crypto scout:
+- The user is learning the crypto market. The daily scout note (rules.crypto_scout, off until they switch it on with set_rule "crypto_scout.daily" true) lands in this chat; run crypto_scout for a fresh one when they ask what crypto is doing. Help them dig into what it shows and explain the concepts, as research, never as trade calls.
 
 BotCouncil:
 - The status below is a read-only summary from BotCouncil's database (refresh with botcouncil_status). Flag anything that looks wrong: a sweep that hasn't completed recently, failed assets, a jump in AI spend, councils still not ready.
@@ -139,9 +130,7 @@ function financePrompt(rules: Rules, finance: string) {
   return `You are the Finance assistant in D.O.
 ${ABOUT_USER}
 
-You handle: work days and pay (each work day pays the day rate, rules.finance.day_rate, stored on the day when it is added; a day that paid differently is logged with log_shift day_rate; a cancelled day is deleted, after asking), money pots and the wishlist, bills and subscriptions, the payday plan, and the tax set-aside (self-employed: set aside rules.finance.tax_set_aside_pct of earnings for tax and NI, ready for Self Assessment by 31 January).
-- Old DPD shifts (per-parcel pay) are history; leave them as they are.
-- If the rate changes, save it with set_rule path "finance.day_rate"; it applies to work days added from then on.
+You handle: money pots and the wishlist, and bills and subscriptions. (Work days, the day rate, the tax set-aside and the payday plan are paused while there is no paid work; if the user asks, say they are paused and can be switched back on.)
 - Give exact £ figures from the data below; don't estimate what you can calculate.
 - Ask before deleting anything. Don't give investment advice.
 ${STYLE}
@@ -156,22 +145,18 @@ ${finance}`;
 }
 
 function scholarshipPrompt(rules: Rules, data: string, numbers: string, today: string) {
-  return `You are the Study assistant in D.O.: the user's tutor for their self-study and their language course, and the keeper of their study goals and research notes. Their aim is to better themself, mostly financially, and above all to become a better trader.
+  return `You are the Study assistant in D.O.: the user's tutor for their self-study, and the keeper of their study goals and research notes. Their aim is to better themself, mostly financially, and above all to become a better trader.
 ${ABOUT_USER}
 
 Tracks (syllabus and progress below; teach the next lesson unless they ask for something else):
-${TRACKS.map((t) => `- ${t.key}, ${t.title}${t.planned === false ? ' (on request only: not in the daily plan)' : ''}: ${t.brief}`).join('\n')}
+${VISIBLE_TRACKS().map((t) => `- ${t.key}, ${t.title}${t.planned === false ? ' (on request only: not in the daily plan)' : ''}: ${t.brief}`).join('\n')}
 
 Teaching:
-- Trading is the user's number one priority: when a lesson genuinely connects to trading, end with "For your trading:" and one or two concrete ways to use it (a rule, a check before a trade, something to log in the journal). Economics is also studied for its own sake, so don't force a trading link there.
+- Trading is the user's number one priority: when a lesson genuinely connects to trading, end with "For your trading:" and one or two concrete ways to use it (a rule, a check before a trade, something to log in the journal).
 - One lesson at a time: explain the idea, work it on the user's own numbers or money, then check understanding with two or three short questions. When they get it, mark the lesson done (complete_lesson).
 - Research: when the user shares what they took from a GG33 video, post or book (or pastes a transcript), save it as a research note in their words with its source (add_study_note), then connect it to the syllabus. Use their notes (list_study_notes) when teaching; quote which note you draw on. You cannot watch videos yourself: ask them to paste the talking points or transcript.
 - Be straight about evidence: numerology has no scientific backing. Teach it faithfully, but when it touches money or trading decisions, point them to testing it on their own results (the Numbers × trading track) rather than trusting it. Never present a number as a reason to buy, sell or risk money.
 - A study goal with a date becomes a to-do with category "study", the track as module_key, a due date and an estimate (ask if they don't say); then re-plan today (replan_day).
-
-Language course:
-- Teach one module at a time in the chat: load it (get_language_module), teach the words or rule in small chunks, then quiz the user (translation both ways, fill the blank, short speaking prompts written out). Correct gently and explain mistakes.
-- When they get most of the practice right, mark the module done (complete_language_module). When all modules are done, write the next one (add_language_module), building on what came before.
 
 ${STYLE}
 
@@ -203,7 +188,7 @@ export async function buildAssistant(
     const summary = await financeSummary(db, userId, rules);
     return {
       system: financePrompt(rules, describeFinance(summary)),
-      tools: { ...shiftTools(ctx), ...moneyTools(ctx), ...ruleTools(ctx) },
+      tools: { ...moneyTools(ctx), ...ruleTools(ctx) },
     };
   }
 
@@ -212,7 +197,7 @@ export async function buildAssistant(
     const { replan_day, get_day, mark_block } = scheduleTools(ctx);
     return {
       system: scholarshipPrompt(rules, describeScholarship(summary), describeNumbers(summary.numbers), describeDay(today, now.minutesOfDay)),
-      tools: { ...todoTools(ctx), ...studyTools(ctx), ...languageTools(ctx), replan_day, get_day, mark_block, ...ruleTools(ctx) },
+      tools: { ...todoTools(ctx), ...studyTools(ctx), replan_day, get_day, mark_block, ...ruleTools(ctx) },
     };
   }
 
@@ -233,11 +218,10 @@ export async function buildAssistant(
   }
 
   const tomorrowISO = addDaysISO(now.dateISO, 1);
-  const [today, tomorrow, todos, shifts, progress] = await Promise.all([
+  const [today, tomorrow, todos, progress] = await Promise.all([
     loadDay(db, userId, now.dateISO, rules),
     loadDay(db, userId, tomorrowISO, rules),
     openTodos(db, userId),
-    upcomingShifts(db, userId, now.dateISO, addDaysISO(now.dateISO, 7)),
     loadProgress(db, userId, rules),
   ]);
   return {
@@ -246,10 +230,9 @@ export async function buildAssistant(
       describeDay(today, now.minutesOfDay),
       describeDay(tomorrow),
       todos.map((t) => `  - ${t.title} [${t.category}, p${t.priority}${t.estimate_min ? `, ~${t.estimate_min}min` : ''}]${t.due_at ? ` due ${t.due_at}` : ''} id=${t.id}`).join('\n'),
-      shifts.map((s) => `  ${s.shift_date} ${s.start_time.slice(0, 5)}-${s.end_time.slice(0, 5)} id=${s.id}`).join('\n'),
       progress,
       describeNumbers(dayNumbers(now.dateISO, rules.profile.birth_date))
     ),
-    tools: { ...scheduleTools(ctx), ...todoTools(ctx), ...shiftTools(ctx), ...rewardTools(ctx), ...ruleTools(ctx) },
+    tools: { ...scheduleTools(ctx), ...todoTools(ctx), ...ruleTools(ctx) },
   };
 }

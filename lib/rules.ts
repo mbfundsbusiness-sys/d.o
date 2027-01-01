@@ -67,14 +67,10 @@ export const rulesSchema = z.object({
   }),
   /** How hard the EA pushes. */
   tone: z.enum(['blunt', 'firm', 'gentle']),
-  /** Free time is earned: done work adds minutes, missed work takes some away. */
-  rewards: z.object({
-    /** Free-time minutes earned per hour of planned work done. */
-    earn_per_hour: z.number().int().min(0).max(120),
-    /** Free-time minutes lost per hour of planned work missed. */
-    miss_penalty_per_hour: z.number().int().min(0).max(120),
-    /** A day keeps the streak alive when at least this % of its plan is done. */
-    streak_pct: z.number().int().min(10).max(100),
+  /** The daily crypto market scout note (Freelance chat + a phone ping). */
+  crypto_scout: z.object({
+    daily: z.boolean(),
+    time: hm,
   }),
   /** How much the schedule optimises itself. */
   autopilot: z.object({
@@ -90,16 +86,17 @@ export type Rules = z.infer<typeof rulesSchema>;
 export const DEFAULT_RULES: Rules = {
   wake: { default: '09:00', lecture_lead_min: 120, shift_lead_min: 60 },
   wind_down: '22:30',
-  rest_days: [],
-  targets: { study_min: 120, economics_min: 60, trading_min: 180, trading_review_min: 60, botcouncil_min: 60, gym_min: 45, language_min: 30 },
+  // Trading, gym and BotCouncil (96 min x 5 = 8h a week) Monday to Friday; nothing else is placed by itself.
+  rest_days: [0, 6],
+  targets: { study_min: 0, economics_min: 0, trading_min: 180, trading_review_min: 0, botcouncil_min: 96, gym_min: 90, language_min: 0 },
   trading_days: [1, 2, 3, 4, 5],
-  gym_sessions_per_week: 3,
-  priorities: ['trading', 'study', 'botcouncil', 'gym', 'language'],
+  gym_sessions_per_week: 5,
+  priorities: ['trading', 'gym', 'botcouncil'],
   buffer_min: 10,
   profile: { birth_date: null },
-  finance: { day_rate: 125, tax_set_aside_pct: 20 },
+  finance: { day_rate: null, tax_set_aside_pct: 20 },
   pings: {
-    morning_brief: true,
+    morning_brief: false,
     evening_review: true,
     evening_review_time: '21:30',
     slacking_callouts: true,
@@ -108,7 +105,7 @@ export const DEFAULT_RULES: Rules = {
     quiet_end: '04:00',
   },
   tone: 'blunt',
-  rewards: { earn_per_hour: 20, miss_penalty_per_hour: 10, streak_pct: 80 },
+  crypto_scout: { daily: false, time: '08:00' },
   autopilot: { auto_replan: true, learn_windows: true },
 };
 
@@ -150,14 +147,64 @@ export function setRule(current: Rules, path: string, value: unknown): { rules: 
   }
   const last = keys[keys.length - 1];
   if (!(last in cursor)) return { error: `unknown rule "${path}"` };
-  cursor[last] = value;
+  const expected = fieldKind(keys);
+  cursor[last] = coerce(value, expected);
   const parsed = rulesSchema.safeParse(next);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    return { error: `${issue.path.join('.')}: ${issue.message}` };
+    const at = issue.path.join('.');
+    const typeIssue = issue.code === 'invalid_type' || issue.code === 'invalid_union';
+    return {
+      error: typeIssue
+        ? `${at}: expected ${expected}, received ${jsonType(value)} (${JSON.stringify(value)})`
+        : `${at}: ${issue.message}`,
+    };
   }
   return { rules: parsed.data };
 }
+
+type FieldKind = 'number' | 'boolean' | 'string' | 'array' | 'object' | 'unknown';
+
+/** What the schema expects at a dotted path, looking through optional/nullable wrappers. */
+function fieldKind(keys: string[]): FieldKind {
+  let t: z.ZodTypeAny = rulesSchema;
+  for (const k of keys) {
+    while (t instanceof z.ZodNullable || t instanceof z.ZodOptional) t = t.unwrap();
+    if (!(t instanceof z.ZodObject)) return 'unknown';
+    t = (t.shape as Record<string, z.ZodTypeAny>)[k];
+    if (!t) return 'unknown';
+  }
+  while (t instanceof z.ZodNullable || t instanceof z.ZodOptional || t instanceof z.ZodEffects) t = t instanceof z.ZodEffects ? t.innerType() : t.unwrap();
+  if (t instanceof z.ZodNumber) return 'number';
+  if (t instanceof z.ZodBoolean) return 'boolean';
+  if (t instanceof z.ZodString || t instanceof z.ZodEnum) return 'string';
+  if (t instanceof z.ZodArray) return 'array';
+  if (t instanceof z.ZodObject) return 'object';
+  return 'unknown';
+}
+
+/**
+ * The chat model often sends scalars as text ("45", "true"), so turn a string into
+ * the type the rule expects. Anything that isn't a clean match is left alone and
+ * the schema rejects it with the expected type.
+ */
+function coerce(value: unknown, kind: FieldKind): unknown {
+  if (typeof value !== 'string') return value;
+  const v = value.trim();
+  if (kind === 'number' && /^-?\d+(\.\d+)?$/.test(v)) return Number(v);
+  if (kind === 'boolean' && /^(true|false)$/i.test(v)) return v.toLowerCase() === 'true';
+  if (kind === 'array' && v.startsWith('[')) {
+    try {
+      const a = JSON.parse(v);
+      if (Array.isArray(a)) return a;
+    } catch {
+      /* leave it to the schema */
+    }
+  }
+  return value;
+}
+
+const jsonType = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
 
 /** Only the keys that differ from the defaults, so stored rows stay small and defaults can evolve. */
 export function diffFromDefaults(rules: Rules): Obj {
@@ -189,7 +236,7 @@ export function describeRules(r: Rules): string {
     `finance: day_rate=${r.finance.day_rate ?? 'unknown'}, tax_set_aside_pct=${r.finance.tax_set_aside_pct}`,
     `pings: morning_brief=${r.pings.morning_brief}, evening_review=${r.pings.evening_review}@${r.pings.evening_review_time}, slacking_callouts=${r.pings.slacking_callouts} (grace ${r.pings.slacking_grace_min} min), quiet ${r.pings.quiet_start}-${r.pings.quiet_end}`,
     `tone=${r.tone}`,
-    `rewards: earn_per_hour=${r.rewards.earn_per_hour} min free per hour done, miss_penalty_per_hour=${r.rewards.miss_penalty_per_hour}, streak_pct=${r.rewards.streak_pct}`,
+    `crypto_scout: daily=${r.crypto_scout.daily} at ${r.crypto_scout.time}`,
     `autopilot: auto_replan=${r.autopilot.auto_replan}, learn_windows=${r.autopilot.learn_windows}`,
   ].join('\n');
 }

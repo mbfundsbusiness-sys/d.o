@@ -1,0 +1,93 @@
+import type { UIMessage } from 'ai';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { AssistantKey } from '@/lib/supabase/types';
+
+// Every assistant sees the user's whole history, from every assistant, on every
+// turn. All text is kept word for word. Tool calls keep their full input and
+// output only in the most recent turns of the current chat; older ones shrink to
+// one line, because they are most of the bulk and the live data in the system
+// prompt already shows the current state.
+
+export type StoredMessage = { id: string; assistant: AssistantKey; role: UIMessage['role']; parts: UIMessage['parts']; created_at: string };
+
+const NAMES: Record<AssistantKey, string> = { ea: 'EA', finance: 'Finance', scholarship: 'Study', freelance: 'Freelance' };
+
+/** How many of the current chat's newest messages keep their tool calls in full. */
+export const FULL_DETAIL = 12;
+
+type Part = UIMessage['parts'][number];
+
+function toolLine(p: Part): string | null {
+  const t = (p as { type: string }).type;
+  if (!t.startsWith('tool-') && t !== 'dynamic-tool') return null;
+  const q = p as { type: string; toolName?: string; input?: unknown; output?: unknown; errorText?: string };
+  const name = t === 'dynamic-tool' ? q.toolName ?? 'tool' : t.slice(5);
+  const input = q.input === undefined ? '' : ` ${JSON.stringify(q.input)}`.slice(0, 160);
+  const out = q.output as { error?: unknown } | undefined;
+  const result = q.errorText ? `error: ${q.errorText}` : out && typeof out === 'object' && 'error' in out ? `error: ${String(out.error)}` : out === undefined ? 'no result' : 'ok';
+  return `[${name}${input} → ${result.slice(0, 160)}]`;
+}
+
+/** The message as plain text: its text parts, and one line per tool call. */
+export function condense(parts: UIMessage['parts']): string {
+  const lines: string[] = [];
+  for (const p of parts ?? []) {
+    if (p.type === 'text') {
+      if (p.text.trim()) lines.push(p.text);
+      continue;
+    }
+    const line = toolLine(p);
+    if (line) lines.push(line);
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Builds the model's view: the whole history in time order, then the new messages
+ * the client sent that aren't stored yet.
+ */
+export function buildHistory(stored: StoredMessage[], assistant: AssistantKey, pending: UIMessage[]): UIMessage[] {
+  const storedIds = new Set(stored.map((m) => m.id));
+  const mine = stored.filter((m) => m.assistant === assistant);
+  const fullFrom = new Set(mine.slice(-FULL_DETAIL).map((m) => m.id));
+  const out: UIMessage[] = [];
+  for (const m of stored) {
+    if (m.role !== 'user' && m.role !== 'assistant') continue;
+    if (m.assistant === assistant && fullFrom.has(m.id)) {
+      // Drop tool calls that never got a result (an interrupted turn); the model API rejects them.
+      const parts = (m.parts ?? []).filter((p) => {
+        const t = (p as { type: string }).type;
+        if (!t.startsWith('tool-') && t !== 'dynamic-tool') return true;
+        const state = (p as { state?: string }).state;
+        return state === 'output-available' || state === 'output-error';
+      });
+      if (parts.length) out.push({ id: m.id, role: m.role, parts });
+      continue;
+    }
+    const text = condense(m.parts);
+    if (!text) continue;
+    const label = m.assistant === assistant ? '' : `[${NAMES[m.assistant]} chat, ${m.created_at.slice(0, 16).replace('T', ' ')}] `;
+    out.push({ id: m.id, role: m.role, parts: [{ type: 'text', text: label + text }] });
+  }
+  for (const m of pending) if (!storedIds.has(m.id)) out.push(m);
+  return out;
+}
+
+/** All of the user's stored chat messages, oldest first (paged past the 1000-row API cap). */
+export async function loadAllMessages(db: SupabaseClient, userId: string): Promise<StoredMessage[]> {
+  const PAGE = 1000;
+  const all: StoredMessage[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await db
+      .from('chat_messages')
+      .select('id, assistant, role, parts, created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    all.push(...((data ?? []) as StoredMessage[]));
+    if (!data || data.length < PAGE) break;
+  }
+  return all;
+}

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { LanguageModule, TodoItem } from '@/lib/supabase/types';
-import { TRACKS, trackByKey, type Lesson, type TrackKey } from '@/lib/study/tracks';
+import { VISIBLE_TRACKS, trackByKey, type Lesson, type TrackKey } from '@/lib/study/tracks';
 import { recentWindow, type ModuleStudy } from '@/lib/scholarship/study';
 import { dayNumbers, type DayNumbers } from '@/lib/numerology';
 import type { Rules } from '@/lib/rules';
@@ -65,7 +65,7 @@ export async function scholarshipSummary(db: SupabaseClient, userId: string, rul
     .sort((a, b) => a.due.localeCompare(b.due));
   const undated: Goal[] = todos.filter((t) => !t.due_at).map((t) => ({ id: t.id, title: t.title, due: '', track: t.module_key }));
 
-  const tracks: TrackView[] = TRACKS.map((t) => {
+  const tracks: TrackView[] = VISIBLE_TRACKS().map((t) => {
     const mine = goals.filter((g) => g.track === t.key && g.due >= today);
     const next = t.syllabus.find((l) => !doneKeys.has(`${t.key}/${l.key}`)) ?? null;
     return {
