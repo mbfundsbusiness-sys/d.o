@@ -50,9 +50,9 @@ describe('chat history', () => {
 
 describe('removed features', () => {
   it('leaves free-time lines out of what the model sees, keeping the rest', () => {
-    const text = 'Done 2 of 3 blocks.\nYou earned 0m free time today. Your bank is -40h 26m; your streak is 0 days.\nBank: -76h 21m. Streak: 0 days.\nTomorrow wake is 09:00.';
+    const text = 'Gym is done for today.\nYou earned 0m free time today. Your bank is -40h 26m; your streak is 0 days.\nBank: -76h 21m. Streak: 0 days.\nTomorrow wake is 09:00.';
     const out = buildHistory([msg(1, { parts: [{ type: 'text', text }] })], 'ea', []);
-    expect((out[0].parts[0] as { text: string }).text).toBe('Done 2 of 3 blocks.\nTomorrow wake is 09:00.');
+    expect((out[0].parts[0] as { text: string }).text).toBe('Gym is done for today.\nTomorrow wake is 09:00.');
   });
 
   it('drops the removed reward tools and a message that was only about free time', () => {
@@ -84,5 +84,26 @@ describe('current state note', () => {
     const reasoning = { type: 'reasoning', text: 'bank is -154h' } as unknown as UIMessage['parts'][number];
     const out = buildHistory([msg(1, { parts: [reasoning, { type: 'text', text: 'hi' }] })], 'ea', []);
     expect(out[0].parts).toEqual([{ type: 'text', text: 'hi' }]);
+  });
+
+  describe('inflated block counts', () => {
+    it.each([
+      '- Trading **1 of 277 blocks (0%)** — your stated number-one priority.',
+      '- Study: 0 of 56. Gym: no completed sessions against 5 a week.',
+      'Over 28 days, you’ve logged 0/284 trading blocks and 0/58 study blocks.',
+      'Shift days: **0 of 61** blocks done.',
+      'Yesterday: zero of 12 blocks done. You skipped both hours of economics.',
+      'You completed none of the six planned work blocks.',
+    ])('drops %s', (line) => {
+      expect(scrub(`Keep this.\n${line}\nAnd this.`)).toBe('Keep this.\nAnd this.');
+    });
+    it.each([
+      'Done — **BotCouncil launch fund is now £41 of £41 (100%)**.',
+      'BTC dominance at 55.3%, ETH 11.0%.',
+      'Trading 2–3h a day, Mon–Fri, gym 1–2h.',
+      'Your 09:30–12:30 trading block is next.',
+    ])('keeps %s', (line) => {
+      expect(scrub(line)).toBe(line);
+    });
   });
 });
