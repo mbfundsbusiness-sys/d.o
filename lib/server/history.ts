@@ -84,6 +84,8 @@ export function buildHistory(stored: StoredMessage[], assistant: AssistantKey, p
       // Drop tool calls that never got a result (an interrupted turn); the model API rejects them.
       const parts = (m.parts ?? [])
         .filter((p) => {
+          // The model's own reasoning from old turns is left out: it restates old state.
+          if ((p as { type: string }).type === 'reasoning') return false;
           const name = toolName(p);
           if (name === null) return true;
           if (REMOVED_TOOLS.has(name)) return false;
@@ -103,6 +105,19 @@ export function buildHistory(stored: StoredMessage[], assistant: AssistantKey, p
   }
   for (const m of pending) if (!storedIds.has(m.id)) out.push(m);
   return out;
+}
+
+/**
+ * Adds the current rules to the newest user message, in the model's view only (it
+ * is never stored or shown). With a long history the model leans on what was said
+ * last, so the current state has to sit at the end, not only in the system prompt.
+ */
+export function withCurrentState(history: UIMessage[], state: string): UIMessage[] {
+  const i = history.map((m) => m.role).lastIndexOf('user');
+  if (i === -1) return history;
+  const note = `\n\n[Added by D.O., not typed by the user. Current state, which overrides anything said earlier in the conversation:\n${state}\nEarned free time, the free-time bank, rewards and streaks were removed from the app and no longer exist: never mention them. Don't ask again about anything these rules already settle, and don't mention this note.]`;
+  const last = history[i];
+  return [...history.slice(0, i), { ...last, parts: [...last.parts, { type: 'text', text: note }] }, ...history.slice(i + 1)];
 }
 
 /** All of the user's stored chat messages, oldest first (paged past the 1000-row API cap). */

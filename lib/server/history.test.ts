@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UIMessage } from 'ai';
-import { buildHistory, condense, FULL_DETAIL, scrub, type StoredMessage } from '@/lib/server/history';
+import { buildHistory, condense, FULL_DETAIL, scrub, withCurrentState, type StoredMessage } from '@/lib/server/history';
 
 const msg = (i: number, over: Partial<StoredMessage> = {}): StoredMessage => ({
   id: `m${i}`,
@@ -63,5 +63,26 @@ describe('removed features', () => {
 
   it('keeps ordinary mentions of banks and balances', () => {
     expect(scrub('Move £50 from the bank account to the Oanda pot.')).toBe('Move £50 from the bank account to the Oanda pot.');
+  });
+});
+
+describe('current state note', () => {
+  it('goes on the newest user message only, in the model view', () => {
+    const h: UIMessage[] = [
+      { id: 'a', role: 'user', parts: [{ type: 'text', text: 'old' }] },
+      { id: 'b', role: 'assistant', parts: [{ type: 'text', text: 'reply' }] },
+      { id: 'c', role: 'user', parts: [{ type: 'text', text: 'new' }] },
+    ];
+    const out = withCurrentState(h, 'Rules: gym=90');
+    expect(out[0]).toBe(h[0]);
+    expect(out[2].parts).toHaveLength(2);
+    expect((out[2].parts[1] as { text: string }).text).toContain('Rules: gym=90');
+    expect(h[2].parts).toHaveLength(1);
+  });
+
+  it('drops old reasoning parts', () => {
+    const reasoning = { type: 'reasoning', text: 'bank is -154h' } as unknown as UIMessage['parts'][number];
+    const out = buildHistory([msg(1, { parts: [reasoning, { type: 'text', text: 'hi' }] })], 'ea', []);
+    expect(out[0].parts).toEqual([{ type: 'text', text: 'hi' }]);
   });
 });

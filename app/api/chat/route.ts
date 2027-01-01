@@ -4,7 +4,9 @@ import { buildAssistant, isAssistantKey } from '@/lib/assistants';
 import { gatewayFallback, model } from '@/lib/ai/models';
 import { requireUser, unauthorized } from '@/lib/server/auth';
 import type { AssistantKey } from '@/lib/supabase/types';
-import { buildHistory, loadAllMessages } from '@/lib/server/history';
+import { buildHistory, loadAllMessages, withCurrentState } from '@/lib/server/history';
+import { loadRules } from '@/lib/server/data';
+import { describeRules } from '@/lib/rules';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -52,8 +54,12 @@ export async function POST(req: Request) {
   }
 
   // Full context: the whole stored history from every assistant (see lib/server/history.ts).
-  const [{ system, tools }, stored] = await Promise.all([buildAssistant(assistant, auth.db, auth.userId), loadAllMessages(auth.db, auth.userId)]);
-  const history = buildHistory(stored, assistant, messages);
+  const [{ system, tools }, stored, rules] = await Promise.all([
+    buildAssistant(assistant, auth.db, auth.userId),
+    loadAllMessages(auth.db, auth.userId),
+    loadRules(auth.db, auth.userId),
+  ]);
+  const history = withCurrentState(buildHistory(stored, assistant, messages), `Rules:\n${describeRules(rules)}`);
 
   const result = streamText({
     model: model('fast'),
